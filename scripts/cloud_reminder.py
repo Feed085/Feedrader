@@ -5,8 +5,8 @@ import os
 import sys
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
-from zoneinfo import ZoneInfo
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 MESSAGES = {
     "ny_open": (
@@ -26,6 +26,24 @@ CRON_MAP: dict[str, tuple[str, int]] = {
     "0 20 * * 5": ("friday_close", -4),     # EDT (UTC-4)
     "0 21 * * 5": ("friday_close", -5),     # EST (UTC-5)
 }
+
+
+def _get_ny_offset_hours(utc_dt: datetime) -> int:
+    """Return America/New_York UTC offset (-4 EDT or -5 EST) using ZoneInfo with pure-stdlib fallback."""
+    try:
+        offset = utc_dt.astimezone(ZoneInfo("America/New_York")).utcoffset()
+        if offset is not None:
+            return int(offset.total_seconds() // 3600)
+    except ZoneInfoNotFoundError:
+        pass
+
+    # US DST rule: 2nd Sunday of March 07:00 UTC -> 1st Sunday of November 06:00 UTC
+    y = utc_dt.year
+    mar1 = datetime(y, 3, 1, tzinfo=timezone.utc)
+    dst_start = mar1 + timedelta(days=(6 - mar1.weekday()) % 7 + 7, hours=7)
+    nov1 = datetime(y, 11, 1, tzinfo=timezone.utc)
+    dst_end = nov1 + timedelta(days=(6 - nov1.weekday()) % 7, hours=6)
+    return -4 if dst_start <= utc_dt < dst_end else -5
 
 
 def resolve_reminder_type(
@@ -53,9 +71,7 @@ def resolve_reminder_type(
 
     reminder_type, expected_offset_hours = rule
     utc_dt = now_utc or datetime.now(timezone.utc)
-    ny_dt = utc_dt.astimezone(ZoneInfo("America/New_York"))
-    offset = ny_dt.utcoffset()
-    actual_offset_hours = int(offset.total_seconds() // 3600) if offset else -5
+    actual_offset_hours = _get_ny_offset_hours(utc_dt)
 
     if actual_offset_hours != expected_offset_hours:
         print(
