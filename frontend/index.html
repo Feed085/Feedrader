@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#09090b" />
+  <title>FeedRader — MT5 Journal &amp; BEM $100K</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar (max 52px) -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="/icon.svg" alt="FeedRader" class="brand-logo" />
+        <span class="brand-title">FeedRader</span>
+        <div id="mt5-status-pill" class="status-pill status-idle" title="MT5 Bağlantı Durumu">
+          <span class="dot"></span>
+          <span id="mt5-status-text">Kontrol ediliyor</span>
+        </div>
+        <span class="sync-meta" id="last-sync-label">Son sync: —</span>
+      </div>
+
+      <div class="topbar-actions">
+        <button id="btn-sync-now" class="btn btn-primary btn-sm">Senkronize Et</button>
+        <button id="btn-seed-demo" class="btn btn-secondary btn-sm">Demo Veri</button>
+        <button id="btn-clear-demo" class="btn btn-ghost btn-sm hidden">Temizle</button>
+        <button id="btn-install-pwa" class="btn btn-ghost btn-sm hidden">Uygulamayı Yükle</button>
+      </div>
+    </header>
+
+    <!-- Underline Navigation Tabs -->
+    <nav class="tabs-bar">
+      <div class="tabs-left">
+        <button class="tab-btn active" data-tab="calendar">Takvim</button>
+        <button class="tab-btn" data-tab="analytics">İstatistikler</button>
+        <button class="tab-btn" data-tab="settings">Ayarlar</button>
+      </div>
+      <span class="bem-scope-tag">BEM $100K One Challenge · Sadece Kapanmış İşlemler</span>
+    </nav>
+
+    <!-- Compact Single-Row BEM $5K KPI Strip -->
+    <section class="bem-panel" id="bem-panel">
+      <div id="bem-alerts-banner" class="alerts-strip hidden"></div>
+
+      <div class="bem-grid" id="bem-grid">
+        <!-- 1. Net Kâr / Eval Hedefi -->
+        <div class="kpi-card">
+          <div class="kpi-head">
+            <span class="kpi-label">Bakiye · Eval (%9)</span>
+            <span class="kpi-sub-val nums" id="bem-net-profit">+$0.00</span>
+          </div>
+          <div class="kpi-main nums" id="bem-balance">$100,000.00</div>
+          <div class="progress-track">
+            <div class="progress-fill fill-green" id="bem-target-bar" style="width: 0%"></div>
+          </div>
+          <div class="kpi-foot nums">
+            <span id="bem-target-pct">%0.0</span>
+            <span>Kalan: <strong id="bem-profit-remaining">$9,000.00</strong></span>
+          </div>
+        </div>
+
+        <!-- 2. Günlük / Haftalık DD -->
+        <div class="kpi-card" id="card-daily-loss">
+          <div class="kpi-head">
+            <span class="kpi-label">Günlük · Haftalık DD</span>
+            <span class="kpi-sub-val nums" id="bem-daily-status">Güvenli</span>
+          </div>
+          <div class="kpi-main nums" id="bem-daily-pnl">$0.00</div>
+          <div class="progress-track">
+            <div class="progress-fill fill-red" id="bem-daily-bar" style="width: 0%"></div>
+          </div>
+          <div class="kpi-foot nums">
+            <span>Limit: <span id="bem-daily-limits">-$1,400 / -$3,000</span></span>
+            <span>Haftalık: <strong id="bem-weekly-pnl">$0.00</strong></span>
+          </div>
+        </div>
+
+        <!-- 3. Max Trailing DD -->
+        <div class="kpi-card" id="card-trailing-dd">
+          <div class="kpi-head">
+            <span class="kpi-label">Max Trailing DD</span>
+            <span class="kpi-sub-val nums" id="bem-dd-status">Max -$6,000</span>
+          </div>
+          <div class="kpi-main nums" id="bem-trailing-dd">$0.00</div>
+          <div class="progress-track">
+            <div class="progress-fill fill-amber" id="bem-dd-bar" style="width: 0%"></div>
+          </div>
+          <div class="kpi-foot nums">
+            <span>Zirve: <strong id="bem-hwm">$100,000.00</strong></span>
+            <span>Dip: <strong id="bem-max-dd">$0.00</strong></span>
+          </div>
+        </div>
+
+        <!-- 4. Consistency (%35) -->
+        <div class="kpi-card" id="card-consistency">
+          <div class="kpi-head">
+            <span class="kpi-label">Consistency (%35)</span>
+            <span class="kpi-sub-val nums" id="bem-best-day-wrap">En iyi: <span id="bem-best-day">$0.00</span></span>
+          </div>
+          <div class="kpi-main nums" id="bem-consistency-pct">%0.0</div>
+          <div class="progress-track">
+            <div class="progress-fill fill-neutral" id="bem-consistency-bar" style="width: 0%"></div>
+          </div>
+          <div class="kpi-foot nums" id="bem-consistency-foot">
+            <span>Kural uyumlu</span>
+          </div>
+        </div>
+
+        <!-- 5. İşlem & Risk -->
+        <div class="kpi-card" id="card-streaks">
+          <div class="kpi-head">
+            <span class="kpi-label">İşlem · Risk</span>
+            <span class="kpi-sub-val nums">Seri: <strong id="bem-consec-loss">0/4</strong></span>
+          </div>
+          <div class="kpi-main nums" id="bem-trade-count">0 / 50</div>
+          <div class="progress-track">
+            <div class="progress-fill fill-green" id="bem-trades-bar" style="width: 0%"></div>
+          </div>
+          <div class="kpi-foot nums">
+            <span>WR: <strong id="bem-win-rate">%0</strong> · PF: <strong id="bem-pf">—</strong></span>
+            <span>İhlal: <strong id="bem-risk-violations">0</strong></span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 1: CALENDAR HEATMAP -->
+    <main class="tab-content active" id="tab-calendar">
+      <div class="calendar-toolbar">
+        <div class="month-nav">
+          <button id="btn-prev-month" class="btn btn-secondary btn-xs" title="Önceki Ay">&lsaquo;</button>
+          <h2 id="calendar-month-title" class="month-title">—</h2>
+          <button id="btn-next-month" class="btn btn-secondary btn-xs" title="Sonraki Ay">&rsaquo;</button>
+          <button id="btn-today-month" class="btn btn-ghost btn-xs">Bugün</button>
+        </div>
+        <div class="month-summary-strip nums">
+          <div class="summary-chip">
+            <span class="summary-lbl">Net</span>
+            <strong id="month-net">$0.00</strong>
+          </div>
+          <div class="summary-chip">
+            <span class="summary-lbl">Win Rate</span>
+            <strong id="month-wr">%0</strong>
+          </div>
+          <div class="summary-chip">
+            <span class="summary-lbl">PF</span>
+            <strong id="month-pf">—</strong>
+          </div>
+          <div class="summary-chip">
+            <span class="summary-lbl">En İyi</span>
+            <strong class="profit" id="month-best">—</strong>
+          </div>
+          <div class="summary-chip">
+            <span class="summary-lbl">En Kötü</span>
+            <strong class="loss" id="month-worst">—</strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="calendar-wrapper">
+        <div class="calendar-header-row">
+          <div>Pzt</div>
+          <div>Sal</div>
+          <div>Çar</div>
+          <div>Per</div>
+          <div>Cum</div>
+          <div>Cmt</div>
+          <div>Paz</div>
+          <div class="week-col-header">Haftalık</div>
+        </div>
+        <div id="calendar-grid" class="calendar-grid"></div>
+      </div>
+    </main>
+
+    <!-- TAB 2: ANALYTICS & PSYCHOLOGY -->
+    <main class="tab-content" id="tab-analytics">
+      <div class="analytics-grid">
+        <div class="panel-card full-width">
+          <div class="panel-card-header">
+            <h3>Kapanmış Bakiye Eğrisi &amp; High-Water Mark</h3>
+            <span class="muted-text">Kronolojik bakiye ve zirve takibi</span>
+          </div>
+          <div class="chart-box">
+            <canvas id="equity-canvas" height="210"></canvas>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-card-header">
+            <h3>Günlere Göre Performans (Pzt–Paz)</h3>
+          </div>
+          <div id="analytics-weekdays" class="stat-list"></div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-card-header">
+            <h3>Seanslara Göre Performans</h3>
+          </div>
+          <div id="analytics-sessions" class="stat-list"></div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-card-header">
+            <h3>Sembollere Göre Performans</h3>
+          </div>
+          <div id="analytics-symbols" class="table-wrap"></div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-card-header">
+            <h3>Etiketlere Göre Psikoloji Analizi</h3>
+          </div>
+          <div id="analytics-tags" class="table-wrap"></div>
+        </div>
+      </div>
+    </main>
+
+    <!-- TAB 3: SETTINGS & REMINDERS -->
+    <main class="tab-content" id="tab-settings">
+      <div class="settings-layout">
+        <div class="panel-card">
+          <div class="panel-card-header">
+            <h3>BEM Funding $100K Eşikleri &amp; Genel Ayarlar</h3>
+          </div>
+          <form id="settings-form" class="form-grid">
+            <label>Başlangıç Bakiyesi ($)
+              <input type="number" step="0.01" name="starting_balance" />
+            </label>
+            <label>Eval Profit Target ($)
+              <input type="number" step="0.01" name="profit_target" />
+            </label>
+            <label>Önerilen Min İşlem
+              <input type="number" step="1" name="recommended_trades_min" />
+            </label>
+            <label>Hedef İşlem Sayısı
+              <input type="number" step="1" name="recommended_trades_target" />
+            </label>
+            <label>Kişisel Günlük Limit ($)
+              <input type="number" step="0.01" name="daily_loss_personal" />
+            </label>
+            <label>BEM Günlük Limit ($)
+              <input type="number" step="0.01" name="daily_loss_bem" />
+            </label>
+            <label>Haftalık Zarar Limiti ($)
+              <input type="number" step="0.01" name="weekly_loss_limit" />
+            </label>
+            <label>Trailing DD Kişisel Alarm ($)
+              <input type="number" step="0.01" name="max_trailing_dd_personal" />
+            </label>
+            <label>BEM Max Trailing DD ($)
+              <input type="number" step="0.01" name="max_trailing_dd_bem" />
+            </label>
+            <label>Tek İşlem Risk Limiti ($)
+              <input type="number" step="0.01" name="single_trade_risk_limit" />
+            </label>
+            <label>Consistency Kuralı (%)
+              <input type="number" step="0.1" name="consistency_limit_pct" />
+            </label>
+            <label>Ardışık Kayıp Limiti (İşlem)
+              <input type="number" step="1" name="consecutive_loss_limit" />
+            </label>
+            <label>Gün Bölme Saat Dilimi (00:00)
+              <select name="timezone">
+                <option value="Europe/Istanbul">Europe/Istanbul (UTC+3)</option>
+                <option value="America/New_York">America/New_York (UTC-5/-4)</option>
+                <option value="Europe/London">Europe/London (UTC+0/+1)</option>
+                <option value="UTC">UTC</option>
+              </select>
+            </label>
+            <label>Otomatik MT5 Sync (Dk, 0=Kapalı)
+              <input type="number" min="0" max="120" step="1" name="auto_sync_interval_min" />
+            </label>
+
+            <div class="checkbox-row full-span">
+              <label class="check-item">
+                <input type="checkbox" name="notifications_enabled" />
+                <span>Otomatik Uyarılar</span>
+              </label>
+              <label class="check-item">
+                <input type="checkbox" name="telegram_notifications_enabled" />
+                <span>Telegram Bot</span>
+              </label>
+              <label class="check-item">
+                <input type="checkbox" name="desktop_notifications_enabled" />
+                <span>Windows Masaüstü</span>
+              </label>
+              <label class="check-item">
+                <input type="checkbox" name="trade_summary_notifications" />
+                <span>Kapanan Her İşlemde Bildirim</span>
+              </label>
+            </div>
+
+            <div class="form-actions full-span">
+              <button type="submit" class="btn btn-primary btn-sm">Ayarları Kaydet</button>
+              <button type="button" id="btn-test-notif" class="btn btn-secondary btn-sm">Test Bildirimi Gönder</button>
+              <button type="button" id="btn-full-resync" class="btn btn-ghost btn-sm">Tüm Geçmişi Yeniden Sync Et</button>
+            </div>
+          </form>
+          <div id="telegram-status-box" class="info-box"></div>
+        </div>
+
+        <div class="panel-card">
+          <div class="panel-card-header">
+            <h3>Zamanlı Hatırlatıcılar (APScheduler)</h3>
+            <span class="muted-text">NY 08:30 öncesi &amp; özel alarmlar</span>
+          </div>
+          <div id="reminders-list" class="reminders-list"></div>
+
+          <hr class="divider" />
+          <h4 class="sub-heading">Yeni Hatırlatıcı Ekle</h4>
+          <form id="reminder-form" class="form-grid">
+            <label>Başlık
+              <input type="text" name="name" placeholder="Örn: London Açılış Kontrolü" required />
+            </label>
+            <label>Saat Dilimi
+              <select name="timezone">
+                <option value="America/New_York">America/New_York (UTC-5/-4)</option>
+                <option value="Europe/Istanbul">Europe/Istanbul (UTC+3)</option>
+                <option value="Europe/London">Europe/London (UTC+0/+1)</option>
+                <option value="UTC">UTC</option>
+              </select>
+            </label>
+            <label>Günler
+              <select name="cron_days">
+                <option value="mon-fri">Hafta İçi (Pzt–Cum)</option>
+                <option value="fri">Sadece Cuma</option>
+                <option value="mon">Sadece Pazartesi</option>
+                <option value="*">Her Gün</option>
+              </select>
+            </label>
+            <div class="time-pair">
+              <label>Saat
+                <input type="number" name="hour" min="0" max="23" value="8" required />
+              </label>
+              <label>Dakika
+                <input type="number" name="minute" min="0" max="59" value="20" required />
+              </label>
+            </div>
+            <label class="full-span">Mesaj
+              <textarea name="message" rows="2" placeholder="Telegram ve masaüstüne gidecek hatırlatma metni..." required></textarea>
+            </label>
+            <div class="checkbox-row full-span">
+              <label class="check-item">
+                <input type="checkbox" name="send_telegram" checked />
+                <span>Telegram</span>
+              </label>
+              <label class="check-item">
+                <input type="checkbox" name="send_desktop" checked />
+                <span>Windows Masaüstü</span>
+              </label>
+            </div>
+            <div class="form-actions full-span">
+              <button type="submit" class="btn btn-primary btn-sm">Hatırlatıcı Ekle</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- DAY DETAIL DRAWER -->
+  <div id="day-modal" class="modal-backdrop hidden">
+    <div class="drawer-panel">
+      <div class="drawer-header">
+        <div>
+          <h2 id="day-modal-title">Gün Detayı</h2>
+          <div id="day-modal-stats" class="day-modal-stats nums"></div>
+        </div>
+        <button id="btn-close-day-modal" class="btn btn-ghost btn-sm">Kapat</button>
+      </div>
+
+      <div class="drawer-body">
+        <div class="day-journal-box">
+          <div class="box-grid">
+            <div>
+              <label class="field-label">Güne Özel Not</label>
+              <textarea id="day-note-input" rows="3" placeholder="Piyasa koşulları, psikolojin ve gözlemlerin..."></textarea>
+              <div class="tag-picker" id="day-tag-picker"></div>
+              <div class="custom-tag-row">
+                <input type="text" id="day-custom-tag" placeholder="#ÖzelEtiket ekle (Enter)" />
+                <button id="btn-save-day-note" class="btn btn-primary btn-sm">Kaydet</button>
+              </div>
+            </div>
+            <div>
+              <label class="field-label">Güne Ait Ekran Görüntüleri</label>
+              <div class="dropzone" id="day-dropzone">
+                <input type="file" id="day-file-input" accept=".png,.jpg,.jpeg,.webp" multiple hidden />
+                <span>PNG / JPG sürükle-bırak veya seç</span>
+              </div>
+              <div class="ss-grid" id="day-screenshots-grid"></div>
+            </div>
+          </div>
+        </div>
+
+        <h3 class="trades-heading">Kapanmış İşlemler</h3>
+        <div id="day-trades-list" class="trades-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LIGHTBOX -->
+  <div id="lightbox-modal" class="lightbox-backdrop hidden">
+    <button id="btn-close-lightbox" class="lightbox-close">Kapat</button>
+    <img id="lightbox-img" src="" alt="Chart Snapshot" />
+    <div id="lightbox-caption" class="lightbox-caption"></div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

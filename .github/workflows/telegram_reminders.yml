@@ -1,0 +1,44 @@
+name: FeedRader Telegram Reminders
+
+on:
+  schedule:
+    # NY 08:20 EDT (UTC-4, yaz saati) -> 12:20 UTC (Pzt-Cum)
+    - cron: "20 12 * * 1-5"
+    # NY 08:20 EST (UTC-5, kis saati) -> 13:20 UTC (Pzt-Cum)
+    - cron: "20 13 * * 1-5"
+    # NY 16:00 EDT (UTC-4, yaz saati) -> 20:00 UTC (Cuma)
+    - cron: "0 20 * * 5"
+    # NY 16:00 EST (UTC-5, kis saati) -> 21:00 UTC (Cuma)
+    - cron: "0 21 * * 5"
+
+  workflow_dispatch:
+    inputs:
+      reminder_type:
+        description: "Gönderilecek hatırlatma mesajı"
+        required: true
+        default: "ny_open"
+        type: choice
+        options:
+          - ny_open
+          - friday_close
+
+jobs:
+  send-telegram-reminder:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Send Telegram Reminder
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_SCHEDULE: ${{ github.event.schedule }}
+          REMINDER_TYPE: ${{ inputs.reminder_type }}
+        run: python scripts/cloud_reminder.py

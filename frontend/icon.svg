@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#060913"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#06b6d4"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="168" fill="none" stroke="#1e293b" stroke-width="14"/>
+  <circle cx="256" cy="256" r="112" fill="none" stroke="#1e293b" stroke-width="10"/>
+  <path d="M120 318 L195 245 L252 285 L350 165 L392 182" fill="none" stroke="url(#accent)" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="350" cy="165" r="18" fill="#10b981"/>
+  <text x="256" y="425" text-anchor="middle" fill="#e2e8f0" font-family="Segoe UI, Arial, sans-serif" font-weight="700" font-size="48" letter-spacing="2">FR</text>
+</svg>

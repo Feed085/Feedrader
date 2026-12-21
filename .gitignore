@@ -1,0 +1,10 @@
+.env
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/trades.db
+data/trades.db-wal
+data/trades.db-shm
+data/screenshots/
+Feedrader/
