@@ -436,6 +436,7 @@ def run_cloud_cycle(
             "risk_usd": candidate["risk_usd"],
             "lot": candidate["lot"],
             "score": candidate["score"],
+            "displacement": bool(candidate.get("displacement")),
             "triggers": candidate["triggers"],
             "trigger_label": candidate["trigger_label"],
             "session": candidate["session"],

@@ -261,3 +261,120 @@ def test_signals_api_endpoints(tmp_path, monkeypatch):
         r_scan = client.post("/api/signals/scan")
         assert r_scan.status_code == 200
         assert "ok" in r_scan.json()
+
+
+def test_mtf_h1_trend_bonus_and_counter_trend_penalty():
+    settings = {
+        **database.DEFAULT_SETTINGS,
+        "signal_min_score": 80,
+        "signal_risk_pct": 0.5,
+    }
+    base_analysis = {
+        "symbol": "XAUUSD",
+        "price": 2642.50,
+        "trend_m15": "RANGE",
+        "atr_m5": 2.0,
+        "sweep_m15": {"direction": "BUY", "swept_level": 2639.0, "sweep_extreme": 2638.5},
+        "sweep_m5": None,
+        "fvg_touch": {"BUY": {"direction": "BUY", "low": 2640.5, "high": 2643.0}, "SELL": None},
+        "last_swing_low": 2638.5,
+        "last_swing_high": 2648.0,
+        "session": {"name": "New York (08:30 Penceresi)", "active": True, "is_ny_830": True},
+    }
+    # Base BUY score = Sweep(25) + FVG(30) + Session(15) + ATR(10) = 80
+    # H1 BEARISH -> counter-trend penalty (-15) => 65 (< 80, filtered out!)
+    counter = {**base_analysis, "trend_h1": "BEARISH"}
+    assert signal_engine.build_signal_candidate(counter, settings) is None
+
+    # H1 RANGE -> neutral => 80 (passes!)
+    neutral = {**base_analysis, "trend_h1": "RANGE"}
+    cand_neutral = signal_engine.build_signal_candidate(neutral, settings)
+    assert cand_neutral is not None
+    assert cand_neutral["score"] == 80
+
+    # H1 BULLISH -> trend(+20) + h1_bonus(+10) capped at 100
+    aligned = {**base_analysis, "trend_h1": "BULLISH"}
+    cand_aligned = signal_engine.build_signal_candidate(aligned, settings)
+    assert cand_aligned is not None
+    assert cand_aligned["score"] == 100
+
+
+def test_pdh_pdl_and_asian_range_key_level_sweep():
+    # Previous day (Dec 21): High 2650, Low 2630
+    prev_day = _make_candles(
+        [(2635, 2650, 2632, 2642), (2642, 2646, 2630, 2640)],
+        start=datetime(2026, 12, 21, 10, 0, tzinfo=timezone.utc),
+        step_min=60,
+    )
+    # Current day (Dec 22): Asian range 00:00-06:00 High 2644, Low 2636
+    asian = _make_candles(
+        [(2640, 2644, 2638, 2642), (2642, 2643, 2636, 2639)],
+        start=datetime(2026, 12, 22, 1, 0, tzinfo=timezone.utc),
+        step_min=60,
+    )
+    # Post-Asian candle sweeps PDL (2630) and closes back above 2630
+    sweep_pdl = _make_candles(
+        [(2634, 2636, 2628.5, 2632.0)],
+        start=datetime(2026, 12, 22, 13, 0, tzinfo=timezone.utc),
+        step_min=60,
+    )
+    all_c = prev_day + asian + sweep_pdl
+    pdh_pdl = xauusd_analyzer.compute_pdh_pdl(all_c)
+    assert pdh_pdl == {"date": "2026-12-21", "pdh": 2650.0, "pdl": 2630.0}
+
+    ar = xauusd_analyzer.compute_asian_range(all_c)
+    assert ar == {"date": "2026-12-22", "high": 2644.0, "low": 2636.0}
+
+    ks = xauusd_analyzer.detect_key_level_sweep(all_c, pdh_pdl=pdh_pdl, asian_range=ar, recent_bars=2)
+    assert ks is not None
+    assert ks["label"] == "PDL Sweep"
+    assert ks["direction"] == "BUY"
+
+    # Also test Asian Low Sweep without PDH/PDL sweep
+    sweep_asia = _make_candles(
+        [(2638, 2639, 2634.5, 2637.5)],
+        start=datetime(2026, 12, 22, 9, 0, tzinfo=timezone.utc),
+        step_min=60,
+    )
+    ks_asia = xauusd_analyzer.detect_key_level_sweep(prev_day + asian + sweep_asia, pdh_pdl=pdh_pdl, asian_range=ar, recent_bars=1)
+    assert ks_asia is not None
+    assert ks_asia["label"] == "Asian Low Sweep"
+    assert ks_asia["direction"] == "BUY"
+
+    # Verify +10 bonus and trigger_label in signal_engine
+    analysis = {
+        "symbol": "XAUUSD",
+        "price": 2637.5,
+        "trend_h1": "RANGE",
+        "trend_m15": "RANGE",
+        "atr_m5": 2.0,
+        "key_sweep": ks_asia,
+        "sweep_m15": None,
+        "sweep_m5": None,
+        "fvg_touch": {"BUY": {"direction": "BUY", "low": 2636.0, "high": 2638.0}, "SELL": None},
+        "last_swing_low": 2634.5,
+        "last_swing_high": 2644.0,
+        "session": {"name": "London", "active": True, "is_ny_830": False},
+        "displacement": True,
+        "displacement_info": {"displacement": True, "direction": "BUY", "ratio": 2.1},
+    }
+    # Score = key_sweep(25+10) + FVG(30) + Session(15) + ATR(10) = 90
+    cand = signal_engine.build_signal_candidate(analysis, {**database.DEFAULT_SETTINGS, "signal_min_score": 80})
+    assert cand is not None
+    assert cand["score"] == 90
+    assert cand["displacement"] is True
+    assert "Asian Low Sweep" in cand["trigger_label"]
+    assert "Displacement" in cand["trigger_label"]
+
+
+def test_displacement_detection():
+    # 14 small candles with body size 1.0
+    small = [(2600, 2601.5, 2599.5, 2601) for _ in range(14)]
+    no_disp = xauusd_analyzer.detect_displacement(_make_candles(small + [(2601, 2602.5, 2600.5, 2602.0)]))
+    assert no_disp["displacement"] is False
+
+    # Big breakout candle with body size 3.0 (3.0x > 1.5x average body 1.0)
+    with_disp = xauusd_analyzer.detect_displacement(_make_candles(small + [(2601, 2604.5, 2600.8, 2604.0)]))
+    assert with_disp["displacement"] is True
+    assert with_disp["direction"] == "BUY"
+    assert with_disp["ratio"] >= 1.5

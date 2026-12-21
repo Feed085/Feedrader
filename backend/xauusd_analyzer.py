@@ -267,6 +267,145 @@ def detect_liquidity_sweep(
     return None
 
 
+def compute_pdh_pdl(candles: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Compute Previous Day High / Low (PDH / PDL) from the prior trading date in candles (UTC)."""
+    if not candles:
+        return None
+    by_day: dict[str, list[dict[str, Any]]] = {}
+    for c in candles:
+        dt = datetime.fromisoformat(c["time"]).astimezone(timezone.utc)
+        by_day.setdefault(dt.date().isoformat(), []).append(c)
+
+    days = sorted(by_day.keys())
+    if len(days) < 2:
+        return None
+    prev_day = days[-2]
+    prev_candles = by_day[prev_day]
+    return {
+        "date": prev_day,
+        "pdh": round(max(float(c["high"]) for c in prev_candles), 4),
+        "pdl": round(min(float(c["low"]) for c in prev_candles), 4),
+    }
+
+
+def compute_asian_range(candles: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Compute Asian session High / Low (UTC 00:00–06:00) for the latest trading date in candles."""
+    if not candles:
+        return None
+    latest_dt = datetime.fromisoformat(candles[-1]["time"]).astimezone(timezone.utc)
+    target_date = latest_dt.date()
+    asian = []
+    for c in candles:
+        dt = datetime.fromisoformat(c["time"]).astimezone(timezone.utc)
+        if dt.date() == target_date and 0 <= dt.hour < 6:
+            asian.append(c)
+    if not asian:
+        return None
+    return {
+        "date": target_date.isoformat(),
+        "high": round(max(float(c["high"]) for c in asian), 4),
+        "low": round(min(float(c["low"]) for c in asian), 4),
+    }
+
+
+def detect_key_level_sweep(
+    candles: list[dict[str, Any]],
+    pdh_pdl: dict[str, Any] | None = None,
+    asian_range: dict[str, Any] | None = None,
+    recent_bars: int = 6,
+) -> dict[str, Any] | None:
+    """
+    Detect a liquidity sweep directly on PDH/PDL or Asian High/Low.
+    Returns label like 'PDL Sweep', 'PDH Sweep', 'Asian Low Sweep', or 'Asian High Sweep'.
+    """
+    if not candles or (not pdh_pdl and not asian_range):
+        return None
+    recent_slice = candles[-recent_bars:]
+
+    if pdh_pdl:
+        pdl = float(pdh_pdl["pdl"])
+        pdh = float(pdh_pdl["pdh"])
+        for c in reversed(recent_slice):
+            if float(c["low"]) < pdl and float(c["close"]) > pdl:
+                return {
+                    "direction": "BUY",
+                    "level_name": "PDL",
+                    "label": "PDL Sweep",
+                    "swept_level": round(pdl, 4),
+                    "sweep_extreme": round(float(c["low"]), 4),
+                    "time": c["time"],
+                }
+            if float(c["high"]) > pdh and float(c["close"]) < pdh:
+                return {
+                    "direction": "SELL",
+                    "level_name": "PDH",
+                    "label": "PDH Sweep",
+                    "swept_level": round(pdh, 4),
+                    "sweep_extreme": round(float(c["high"]), 4),
+                    "time": c["time"],
+                }
+
+    if asian_range:
+        a_low = float(asian_range["low"])
+        a_high = float(asian_range["high"])
+        for c in reversed(recent_slice):
+            c_dt = datetime.fromisoformat(c["time"]).astimezone(timezone.utc)
+            if c_dt.hour < 6:
+                continue  # Ignore Asian range formation candles themselves
+            if float(c["low"]) < a_low and float(c["close"]) > a_low:
+                return {
+                    "direction": "BUY",
+                    "level_name": "Asian Low",
+                    "label": "Asian Low Sweep",
+                    "swept_level": round(a_low, 4),
+                    "sweep_extreme": round(float(c["low"]), 4),
+                    "time": c["time"],
+                }
+            if float(c["high"]) > a_high and float(c["close"]) < a_high:
+                return {
+                    "direction": "SELL",
+                    "level_name": "Asian High",
+                    "label": "Asian High Sweep",
+                    "swept_level": round(a_high, 4),
+                    "sweep_extreme": round(float(c["high"]), 4),
+                    "time": c["time"],
+                }
+    return None
+
+
+def detect_displacement(
+    candles: list[dict[str, Any]],
+    lookback: int = 14,
+    recent_bars: int = 5,
+    multiplier: float = 1.5,
+) -> dict[str, Any]:
+    """
+    Detect strong breakout/displacement candle where |close - open| >= `multiplier`
+    times the average body size of the preceding `lookback` candles.
+    """
+    n = len(candles)
+    if n < 5:
+        return {"displacement": False, "direction": None, "ratio": 0.0, "time": None}
+
+    bodies = [abs(float(c["close"]) - float(c["open"])) for c in candles]
+    start_i = max(1, n - recent_bars)
+    for i in range(n - 1, start_i - 1, -1):
+        base_slice = bodies[max(0, i - lookback) : i]
+        avg_body = (sum(base_slice) / len(base_slice)) if base_slice else 0.0
+        if avg_body <= 0:
+            continue
+        ratio = bodies[i] / avg_body
+        if ratio >= multiplier:
+            direction = "BUY" if float(candles[i]["close"]) >= float(candles[i]["open"]) else "SELL"
+            return {
+                "displacement": True,
+                "direction": direction,
+                "ratio": round(ratio, 2),
+                "time": candles[i]["time"],
+            }
+    return {"displacement": False, "direction": None, "ratio": 0.0, "time": None}
+
+
 def detect_active_session(now_utc: datetime | None = None) -> dict[str, Any]:
     """Evaluate active London / New York trading sessions with NY 08:30 bonus window."""
     dt_utc = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -308,6 +447,11 @@ def analyze_structure(
     sweep_m15 = detect_liquidity_sweep(candles_m15, lookback=2, recent_bars=5)
     sweep_m5 = detect_liquidity_sweep(candles_m5, lookback=2, recent_bars=5)
 
+    pdh_pdl = compute_pdh_pdl(candles_h1) or compute_pdh_pdl(candles_m15)
+    asian_range = compute_asian_range(candles_m15) or compute_asian_range(candles_m5)
+    key_sweep = detect_key_level_sweep(candles_m5, pdh_pdl=pdh_pdl, asian_range=asian_range, recent_bars=6) or detect_key_level_sweep(candles_m15, pdh_pdl=pdh_pdl, asian_range=asian_range, recent_bars=4)
+    displacement_info = detect_displacement(candles_m5, lookback=14, recent_bars=5, multiplier=1.5)
+
     m5_highs, m5_lows = find_swings(candles_m5, lookback=2)
     m15_highs, m15_lows = find_swings(candles_m15, lookback=2)
 
@@ -331,6 +475,11 @@ def analyze_structure(
         "fvg_touch": {"BUY": touch_buy, "SELL": touch_sell},
         "sweep_m15": sweep_m15,
         "sweep_m5": sweep_m5,
+        "pdh_pdl": pdh_pdl,
+        "asian_range": asian_range,
+        "key_sweep": key_sweep,
+        "displacement": displacement_info["displacement"],
+        "displacement_info": displacement_info,
         "last_swing_high": (m15_highs[-1]["price"] if m15_highs else (m5_highs[-1]["price"] if m5_highs else None)),
         "last_swing_low": (m15_lows[-1]["price"] if m15_lows else (m5_lows[-1]["price"] if m5_lows else None)),
         "session": session,

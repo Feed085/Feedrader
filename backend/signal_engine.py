@@ -6,7 +6,10 @@ from typing import Any
 
 DEFAULT_WEIGHTS = {
     "trend": 20,
+    "h1_bonus": 10,
+    "h1_counter_penalty": -15,
     "sweep": 25,
+    "key_sweep_bonus": 10,
     "fvg": 30,
     "session": 15,
     "atr": 10,
@@ -41,30 +44,45 @@ def _score_direction(
     triggers: list[str] = []
     details: dict[str, Any] = {}
 
-    # 1. Trend alignment (+20)
+    # 1. Trend alignment (+20) + MTF H1 trend filter (+10 aligned / -15 counter-trend)
     expected_trend = "BULLISH" if direction == "BUY" else "BEARISH"
-    if analysis.get("trend_h1") == expected_trend or analysis.get("trend_m15") == expected_trend:
+    opposite_trend = "BEARISH" if direction == "BUY" else "BULLISH"
+    trend_h1 = analysis.get("trend_h1")
+    trend_m15 = analysis.get("trend_m15")
+    if trend_h1 == expected_trend or trend_m15 == expected_trend:
         score += weights["trend"]
-        tf_lbl = "H1" if analysis.get("trend_h1") == expected_trend else "M15"
+        tf_lbl = "H1" if trend_h1 == expected_trend else "M15"
         triggers.append("trend")
         details["trend_label"] = f"{tf_lbl} {expected_trend}"
+    if trend_h1 == expected_trend:
+        score += weights["h1_bonus"]
+    elif trend_h1 == opposite_trend:
+        score += weights["h1_counter_penalty"]
+        details["counter_trend_h1"] = True
 
-    # 2. Liquidity sweep (+25)
+    # 2. Liquidity sweep (+25) + PDH/PDL/Asian key level bonus (+10)
+    key_sweep = analysis.get("key_sweep")
     sweep_m15 = analysis.get("sweep_m15")
     sweep_m5 = analysis.get("sweep_m5")
-    matched_sweep = None
-    sweep_tf = ""
-    if sweep_m15 and sweep_m15.get("direction") == direction:
-        matched_sweep = sweep_m15
-        sweep_tf = "M15"
-    elif sweep_m5 and sweep_m5.get("direction") == direction:
-        matched_sweep = sweep_m5
-        sweep_tf = "M5"
-    if matched_sweep:
-        score += weights["sweep"]
+    if key_sweep and key_sweep.get("direction") == direction:
+        score += weights["sweep"] + weights["key_sweep_bonus"]
         triggers.append("sweep")
-        details["sweep_label"] = f"{sweep_tf} Likidite Alımı"
-        details["sweep_extreme"] = matched_sweep["sweep_extreme"]
+        details["sweep_label"] = key_sweep.get("label") or f"{key_sweep.get('level_name', 'Key')} Sweep"
+        details["sweep_extreme"] = key_sweep["sweep_extreme"]
+    else:
+        matched_sweep = None
+        sweep_tf = ""
+        if sweep_m15 and sweep_m15.get("direction") == direction:
+            matched_sweep = sweep_m15
+            sweep_tf = "M15"
+        elif sweep_m5 and sweep_m5.get("direction") == direction:
+            matched_sweep = sweep_m5
+            sweep_tf = "M5"
+        if matched_sweep:
+            score += weights["sweep"]
+            triggers.append("sweep")
+            details["sweep_label"] = f"{sweep_tf} Likidite Alımı"
+            details["sweep_extreme"] = matched_sweep["sweep_extreme"]
 
     # 3. Unmitigated FVG touch (+30)
     fvg = (analysis.get("fvg_touch") or {}).get(direction)
@@ -96,7 +114,15 @@ def _score_direction(
             score += weights["atr"]
             triggers.append("atr")
 
-    return min(100, score), triggers, details
+    # 6. Displacement check (metadata flag + trigger label)
+    disp_info = analysis.get("displacement_info") or {}
+    has_disp = bool(analysis.get("displacement"))
+    if has_disp and (disp_info.get("direction") in (None, direction)):
+        details["displacement"] = True
+    else:
+        details["displacement"] = False
+
+    return max(0, min(100, score)), triggers, details
 
 
 def is_on_cooldown(
@@ -189,7 +215,17 @@ def build_signal_candidate(
         return None
 
     lot = compute_lot_size(entry, sl, risk_usd, symbol=symbol)
-    label_parts = [p for p in (det.get("sweep_label"), det.get("fvg_label"), det.get("trend_label")) if p]
+    disp_flag = bool(det.get("displacement"))
+    label_parts = [
+        p
+        for p in (
+            det.get("sweep_label"),
+            det.get("fvg_label"),
+            "Displacement" if disp_flag else None,
+            det.get("trend_label"),
+        )
+        if p
+    ]
     trigger_label = " + ".join(label_parts) if label_parts else ", ".join(triggers)
 
     candidate = {
@@ -204,6 +240,7 @@ def build_signal_candidate(
         "rr_ratio": rr_ratio,
         "lot": lot,
         "score": score,
+        "displacement": disp_flag,
         "triggers": triggers,
         "trigger_label": trigger_label,
         "session": (analysis.get("session") or {}).get("name", "Asia"),
