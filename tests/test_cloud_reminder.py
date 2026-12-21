@@ -6,21 +6,41 @@ from scripts import cloud_reminder
 
 
 def test_resolve_reminder_type_winter_est():
-    # December -> NY is UTC-5 (EST)
-    winter_utc = datetime(2026, 12, 18, 13, 20, tzinfo=timezone.utc)
-    assert cloud_reminder.resolve_reminder_type("schedule", "20 13 * * 1-5", "", winter_utc) == "ny_open"
-    assert cloud_reminder.resolve_reminder_type("schedule", "20 12 * * 1-5", "", winter_utc) is None
-    assert cloud_reminder.resolve_reminder_type("schedule", "0 21 * * 5", "", winter_utc) == "friday_close"
-    assert cloud_reminder.resolve_reminder_type("schedule", "0 20 * * 5", "", winter_utc) is None
+    # December 18, 2026 (Friday) -> NY is UTC-5 (EST)
+    winter_ny_open = datetime(2026, 12, 18, 13, 20, tzinfo=timezone.utc)
+    winter_fri_close = datetime(2026, 12, 18, 21, 0, tzinfo=timezone.utc)
+    assert cloud_reminder.resolve_reminder_type("schedule", "20 13 * * 1-5", "", winter_ny_open) == "ny_open"
+    assert cloud_reminder.resolve_reminder_type("schedule", "20 12 * * 1-5", "", winter_ny_open) is None
+    assert cloud_reminder.resolve_reminder_type("schedule", "0 21 * * 5", "", winter_fri_close) == "friday_close"
+    assert cloud_reminder.resolve_reminder_type("schedule", "0 20 * * 5", "", winter_fri_close) is None
 
 
 def test_resolve_reminder_type_summer_edt():
-    # July -> NY is UTC-4 (EDT)
-    summer_utc = datetime(2026, 7, 17, 12, 20, tzinfo=timezone.utc)
-    assert cloud_reminder.resolve_reminder_type("schedule", "20 12 * * 1-5", "", summer_utc) == "ny_open"
-    assert cloud_reminder.resolve_reminder_type("schedule", "20 13 * * 1-5", "", summer_utc) is None
-    assert cloud_reminder.resolve_reminder_type("schedule", "0 20 * * 5", "", summer_utc) == "friday_close"
-    assert cloud_reminder.resolve_reminder_type("schedule", "0 21 * * 5", "", summer_utc) is None
+    # July 17, 2026 (Friday) -> NY is UTC-4 (EDT)
+    summer_ny_open = datetime(2026, 7, 17, 12, 20, tzinfo=timezone.utc)
+    summer_fri_close = datetime(2026, 7, 17, 20, 0, tzinfo=timezone.utc)
+    assert cloud_reminder.resolve_reminder_type("schedule", "20 12 * * 1-5", "", summer_ny_open) == "ny_open"
+    assert cloud_reminder.resolve_reminder_type("schedule", "20 13 * * 1-5", "", summer_ny_open) is None
+    assert cloud_reminder.resolve_reminder_type("schedule", "0 20 * * 5", "", summer_fri_close) == "friday_close"
+    assert cloud_reminder.resolve_reminder_type("schedule", "0 21 * * 5", "", summer_fri_close) is None
+
+
+def test_strict_time_window_blocks_off_hours():
+    # 2026-12-21 22:02 UTC = 2026-12-22 01:02 Istanbul = 17:02 NY (MUST NOT send!)
+    off_hour_utc = datetime(2026, 12, 21, 22, 2, tzinfo=timezone.utc)
+    assert cloud_reminder.resolve_reminder_type("schedule", "20 13 * * 1-5", "", off_hour_utc) is None
+    # Right inside NY 08:20 EST (13:20 UTC) -> allowed
+    ok_winter = datetime(2026, 12, 22, 13, 20, tzinfo=timezone.utc)
+    assert cloud_reminder.resolve_reminder_type("schedule", "20 13 * * 1-5", "", ok_winter) == "ny_open"
+    # Too late (08:45 NY = 13:45 UTC) -> blocked
+    late_winter = datetime(2026, 12, 22, 13, 45, tzinfo=timezone.utc)
+    assert cloud_reminder.resolve_reminder_type("schedule", "20 13 * * 1-5", "", late_winter) is None
+    # Friday 16:00 EST (21:00 UTC) -> allowed
+    fri_ok = datetime(2026, 12, 25, 21, 0, tzinfo=timezone.utc)
+    assert cloud_reminder.resolve_reminder_type("schedule", "0 21 * * 5", "", fri_ok) == "friday_close"
+    # Wrong day (Thursday 16:00 EST) -> blocked
+    thu_bad = datetime(2026, 12, 24, 21, 0, tzinfo=timezone.utc)
+    assert cloud_reminder.resolve_reminder_type("schedule", "0 21 * * 5", "", thu_bad) is None
 
 
 def test_manual_dispatch_and_main_success(monkeypatch):

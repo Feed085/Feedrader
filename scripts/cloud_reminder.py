@@ -70,7 +70,7 @@ def resolve_reminder_type(
         return None
 
     reminder_type, expected_offset_hours = rule
-    utc_dt = now_utc or datetime.now(timezone.utc)
+    utc_dt = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
     actual_offset_hours = _get_ny_offset_hours(utc_dt)
 
     if actual_offset_hours != expected_offset_hours:
@@ -79,6 +79,22 @@ def resolve_reminder_type(
             f"bu cron (UTC{expected_offset_hours:+d}) atlandi."
         )
         return None
+
+    ny_now = utc_dt + timedelta(hours=actual_offset_hours)
+    if reminder_type == "ny_open":
+        if not (ny_now.weekday() < 5 and ny_now.hour == 8 and 15 <= ny_now.minute <= 35):
+            print(
+                f"Saat filtresi (ny_open): NY su an {ny_now.strftime('%a %H:%M')} — "
+                "beklenen pencere (Pzt-Cum 08:15-08:35) disinda, atlandi."
+            )
+            return None
+    elif reminder_type == "friday_close":
+        if not (ny_now.weekday() == 4 and ny_now.hour == 16 and 0 <= ny_now.minute <= 45):
+            print(
+                f"Saat filtresi (friday_close): NY su an {ny_now.strftime('%a %H:%M')} — "
+                "beklenen pencere (Cuma 16:00-16:45) disinda, atlandi."
+            )
+            return None
 
     return reminder_type
 
