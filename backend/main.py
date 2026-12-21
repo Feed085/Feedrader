@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend import bem_rules, database, mt5_sync, notifier, scheduler
+from backend import bem_rules, database, mt5_sync, notifier, scheduler, signal_tracker
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = BASE_DIR / "frontend"
@@ -66,6 +66,18 @@ class SettingsPayload(BaseModel):
     telegram_notifications_enabled: bool | None = None
     desktop_notifications_enabled: bool | None = None
     trade_summary_notifications: bool | None = None
+    signals_enabled: bool | None = None
+    signal_symbol: str | None = None
+    signal_min_score: int | None = None
+    signal_risk_pct: float | None = None
+    signal_rr_ratio: float | None = None
+    signal_scan_interval_min: int | None = None
+    signal_expiry_hours: int | None = None
+    signal_cooldown_min: int | None = None
+
+
+class SignalTogglePayload(BaseModel):
+    enabled: bool | None = None
 
 
 class ReminderPayload(BaseModel):
@@ -357,9 +369,45 @@ def api_update_settings(payload: SettingsPayload) -> dict[str, Any]:
             raise HTTPException(status_code=400, detail="Geçersiz saat dilimi.") from exc
     db_path = get_db_path()
     updated = database.update_settings(updates, db_path=db_path)
-    if "auto_sync_interval_min" in updates and scheduler.scheduler.running:
+    if any(k in updates for k in ("auto_sync_interval_min", "signals_enabled", "signal_scan_interval_min")) and scheduler.scheduler.running:
         scheduler.reload_scheduler_jobs(db_path)
     return updated
+
+
+@app.get("/api/signals")
+def api_list_signals(limit: int = Query(default=100, ge=1, le=1000)) -> dict[str, Any]:
+    db_path = get_db_path()
+    settings = database.get_settings(db_path)
+    all_signals = database.list_ai_signals(limit=1000, db_path=db_path)
+    stats = signal_tracker.compute_signal_stats(all_signals)
+    return {
+        "enabled": bool(settings.get("signals_enabled", True)),
+        "symbol": str(settings.get("signal_symbol", "XAUUSD")),
+        "min_score": int(settings.get("signal_min_score", 80)),
+        "scan_interval_min": int(settings.get("signal_scan_interval_min", 3)),
+        "risk_pct": float(settings.get("signal_risk_pct", 0.5)),
+        "rr_ratio": float(settings.get("signal_rr_ratio", 2.0)),
+        "journal_path": str(signal_tracker.get_journal_path()),
+        "stats": stats,
+        "signals": all_signals[:limit],
+    }
+
+
+@app.post("/api/signals/scan")
+def api_scan_signals() -> dict[str, Any]:
+    return signal_tracker.run_signal_cycle(db_path=get_db_path(), force=True)
+
+
+@app.post("/api/signals/toggle")
+def api_toggle_signals(payload: SignalTogglePayload | None = None) -> dict[str, Any]:
+    db_path = get_db_path()
+    settings = database.get_settings(db_path)
+    current = bool(settings.get("signals_enabled", True))
+    new_val = (not current) if (payload is None or payload.enabled is None) else bool(payload.enabled)
+    database.update_settings({"signals_enabled": new_val}, db_path=db_path)
+    if scheduler.scheduler.running:
+        scheduler.reload_scheduler_jobs(db_path)
+    return {"ok": True, "enabled": new_val}
 
 
 @app.get("/api/reminders")

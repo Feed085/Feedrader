@@ -8,4 +8,5 @@ data/trades.db-wal
 data/trades.db-shm
 data/screenshots/
 data/server.log
+data/ai_signal_journal.csv
 Feedrader/

@@ -1,0 +1,177 @@
+from __future__ import annotations
+
+import csv
+import json
+from datetime import datetime, timedelta, timezone
+
+from backend import signal_engine, xauusd_analyzer
+from scripts import cloud_xauusd_bot
+
+
+def _make_candles(specs: list[tuple[float, float, float, float]], start: datetime, step_min: int = 5) -> list[dict]:
+    return [
+        {
+            "time": (start + timedelta(minutes=i * step_min)).isoformat(),
+            "open": float(o),
+            "high": float(h),
+            "low": float(l),
+            "close": float(c),
+            "tick_volume": 100,
+        }
+        for i, (o, h, l, c) in enumerate(specs)
+    ]
+
+
+def test_cloud_bot_resolves_tp_sl_expired_and_emits_new_signal(tmp_path, monkeypatch):
+    json_path = tmp_path / "cloud_signal_journal.json"
+    csv_path = tmp_path / "cloud_signal_journal.csv"
+
+    t0 = datetime(2026, 12, 22, 13, 30, tzinfo=timezone.utc)  # NY 08:30 EST (Tuesday)
+    seed_signals = [
+        {
+            "id": 1,
+            "created_at": t0.isoformat(),
+            "symbol": "XAUUSD (GC=F)",
+            "direction": "BUY",
+            "entry": 2642.50,
+            "sl": 2638.00,
+            "tp": 2651.50,
+            "risk_usd": 500.0,
+            "lot": 1.11,
+            "score": 90,
+            "triggers": ["trend", "sweep", "fvg", "session"],
+            "trigger_label": "M15 Likidite Alımı + M5 Bullish FVG",
+            "session": "New York (08:30 Penceresi)",
+            "status": "PENDING",
+            "resolved_at": None,
+            "close_price": None,
+            "pnl_r": None,
+            "pnl_usd": None,
+            "duration_minutes": None,
+        },
+        {
+            "id": 2,
+            "created_at": t0.isoformat(),
+            "symbol": "XAUUSD (GC=F)",
+            "direction": "SELL",
+            "entry": 2642.50,
+            "sl": 2647.00,
+            "tp": 2633.50,
+            "risk_usd": 500.0,
+            "lot": 1.11,
+            "score": 85,
+            "triggers": ["trend", "fvg"],
+            "trigger_label": "M5 Bearish FVG",
+            "session": "London",
+            "status": "PENDING",
+            "resolved_at": None,
+            "close_price": None,
+            "pnl_r": None,
+            "pnl_usd": None,
+            "duration_minutes": None,
+        },
+        {
+            "id": 3,
+            "created_at": (t0 - timedelta(hours=26)).isoformat(),
+            "symbol": "XAUUSD (GC=F)",
+            "direction": "BUY",
+            "entry": 2642.50,
+            "sl": 2630.00,
+            "tp": 2667.50,
+            "risk_usd": 500.0,
+            "lot": 0.40,
+            "score": 80,
+            "triggers": ["fvg"],
+            "trigger_label": "M5 Bullish FVG",
+            "session": "Asia",
+            "status": "PENDING",
+            "resolved_at": None,
+            "close_price": None,
+            "pnl_r": None,
+            "pnl_usd": None,
+            "duration_minutes": None,
+        },
+    ]
+    cloud_xauusd_bot.save_journal(seed_signals, json_path=json_path, csv_path=csv_path)
+
+    # Synthetic candles hitting signal 1 TP (2651.5) and signal 2 SL (2647.0)
+    m5 = _make_candles(
+        [
+            (2642.5, 2644.0, 2641.5, 2643.5),
+            (2643.5, 2652.0, 2643.0, 2651.0),
+        ],
+        start=t0,
+        step_min=15,
+    )
+    bundle = {"M5": m5, "M15": m5, "H1": m5}
+
+    # Mock analyzer + engine to verify new signal notification includes GC=F disclaimer
+    monkeypatch.setattr(
+        xauusd_analyzer,
+        "analyze_structure",
+        lambda *args, **kwargs: {
+            "symbol": "XAUUSD",
+            "price": 2655.0,
+            "trend_h1": "BULLISH",
+            "trend_m15": "BULLISH",
+            "atr_m5": 2.0,
+            "sweep_m15": {"direction": "BUY", "swept_level": 2650.0, "sweep_extreme": 2649.5},
+            "sweep_m5": None,
+            "fvg_touch": {"BUY": {"direction": "BUY", "low": 2653.0, "high": 2656.0}, "SELL": None},
+            "last_swing_low": 2649.5,
+            "last_swing_high": 2660.0,
+            "session": {"name": "New York (08:30 Penceresi)", "active": True, "is_ny_830": True},
+        },
+    )
+
+    messages: list[str] = []
+    settings = {
+        "starting_balance": 100000.0,
+        "single_trade_risk_limit": 1200.0,
+        "signal_risk_pct": 0.5,
+        "signal_min_score": 80,
+        "signal_rr_ratio": 2.0,
+        "signal_expiry_hours": 24,
+        "signal_cooldown_min": 45,
+        "signal_symbol": "GC=F",
+    }
+
+    res = cloud_xauusd_bot.run_cloud_cycle(
+        bundle=bundle,
+        json_path=json_path,
+        csv_path=csv_path,
+        settings=settings,
+        now_utc=t0 + timedelta(minutes=30),
+        notify_fn=messages.append,
+    )
+
+    assert res["ok"] is True
+    assert res["changed"] is True
+    assert len(res["resolved"]) == 3
+    assert res["new_signal"] is not None
+    assert res["new_signal"]["status"] == "PENDING"
+    assert res["new_signal"]["id"] == 4
+
+    # Check persisted JSON & CSV
+    saved = json.loads(json_path.read_text(encoding="utf-8"))
+    by_id = {s["id"]: s for s in saved}
+    assert by_id[1]["status"] == "TP_HIT"
+    assert by_id[2]["status"] == "SL_HIT"
+    assert by_id[3]["status"] == "EXPIRED"
+    assert by_id[4]["status"] == "PENDING"
+
+    with csv_path.open(encoding="utf-8") as fh:
+        rows = list(csv.DictReader(fh))
+    assert len(rows) == 4
+
+    # Check Telegram messages
+    assert any("TUTTU (TP_HIT)" in m for m in messages)
+    assert any("TUTMADI (SL_HIT)" in m for m in messages)
+    assert any("GC=F" in m and "spot XAUUSD" in m for m in messages)
+
+
+def test_cloud_bot_skips_weekend():
+    sat_utc = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+    res = cloud_xauusd_bot.run_cloud_cycle(now_utc=sat_utc, notify_fn=lambda _: None)
+    assert res["ok"] is True
+    assert res["skipped"] is True

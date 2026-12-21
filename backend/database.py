@@ -32,6 +32,14 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "telegram_notifications_enabled": True,
     "desktop_notifications_enabled": True,
     "trade_summary_notifications": True,
+    "signals_enabled": True,
+    "signal_symbol": os.getenv("SIGNAL_SYMBOL", "XAUUSD"),
+    "signal_min_score": 80,
+    "signal_risk_pct": 0.5,
+    "signal_rr_ratio": 2.0,
+    "signal_scan_interval_min": 3,
+    "signal_expiry_hours": 24,
+    "signal_cooldown_min": 45,
     "last_sync_time": None,
 }
 
@@ -177,6 +185,32 @@ def init_db(db_path: Path | str | None = None) -> None:
                 message TEXT NOT NULL,
                 sent_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS ai_signals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at TEXT NOT NULL,
+                symbol TEXT NOT NULL,
+                direction TEXT NOT NULL CHECK(direction IN ('BUY', 'SELL')),
+                entry REAL NOT NULL,
+                sl REAL NOT NULL,
+                tp REAL NOT NULL,
+                risk_usd REAL NOT NULL,
+                lot REAL NOT NULL,
+                score INTEGER NOT NULL,
+                triggers TEXT NOT NULL DEFAULT '[]',
+                trigger_label TEXT NOT NULL DEFAULT '',
+                session TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING', 'TP_HIT', 'SL_HIT', 'EXPIRED')),
+                resolved_at TEXT,
+                close_price REAL,
+                pnl_r REAL,
+                pnl_usd REAL,
+                duration_minutes INTEGER,
+                notes TEXT NOT NULL DEFAULT ''
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_ai_signals_status ON ai_signals(status);
+            CREATE INDEX IF NOT EXISTS idx_ai_signals_created_at ON ai_signals(created_at);
             """
         )
 
@@ -707,3 +741,91 @@ def clear_demo_data(db_path: Path | str | None = None) -> dict[str, int]:
 
         conn.execute("DELETE FROM alert_log WHERE alert_key LIKE 'demo:%'")
         return {"deleted_trades": deleted_trades, "deleted_notes": deleted_notes}
+
+
+def _deserialize_signal(row: sqlite3.Row) -> dict[str, Any]:
+    d = dict(row)
+    try:
+        d["triggers"] = json.loads(d.get("triggers") or "[]")
+    except json.JSONDecodeError:
+        d["triggers"] = []
+    return d
+
+
+def create_ai_signal(signal: dict[str, Any], db_path: Path | str | None = None) -> dict[str, Any]:
+    """Insert a new PENDING AI signal into ai_signals."""
+    created_at = signal.get("created_at") or utc_now_iso()
+    with get_connection(db_path) as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO ai_signals (
+                created_at, symbol, direction, entry, sl, tp, risk_usd, lot,
+                score, triggers, trigger_label, session, status, notes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+            """,
+            (
+                created_at,
+                signal["symbol"],
+                signal["direction"],
+                float(signal["entry"]),
+                float(signal["sl"]),
+                float(signal["tp"]),
+                float(signal["risk_usd"]),
+                float(signal["lot"]),
+                int(signal["score"]),
+                json.dumps(signal.get("triggers", []), ensure_ascii=False),
+                signal.get("trigger_label", ""),
+                signal.get("session", ""),
+                signal.get("notes", ""),
+            ),
+        )
+        sid = int(cur.lastrowid)
+        row = conn.execute("SELECT * FROM ai_signals WHERE id = ?", (sid,)).fetchone()
+        return _deserialize_signal(row)
+
+
+def get_ai_signal(signal_id: int, db_path: Path | str | None = None) -> dict[str, Any] | None:
+    with get_connection(db_path) as conn:
+        row = conn.execute("SELECT * FROM ai_signals WHERE id = ?", (signal_id,)).fetchone()
+        return _deserialize_signal(row) if row else None
+
+
+def list_ai_signals(limit: int = 200, db_path: Path | str | None = None) -> list[dict[str, Any]]:
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            "SELECT * FROM ai_signals ORDER BY created_at DESC, id DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+        return [_deserialize_signal(r) for r in rows]
+
+
+def list_pending_ai_signals(db_path: Path | str | None = None) -> list[dict[str, Any]]:
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            "SELECT * FROM ai_signals WHERE status = 'PENDING' ORDER BY created_at ASC, id ASC"
+        ).fetchall()
+        return [_deserialize_signal(r) for r in rows]
+
+
+def resolve_ai_signal(
+    signal_id: int,
+    status: str,
+    resolved_at: str,
+    close_price: float | None,
+    pnl_r: float,
+    pnl_usd: float,
+    duration_minutes: int,
+    db_path: Path | str | None = None,
+) -> dict[str, Any] | None:
+    """Resolve a PENDING signal as TP_HIT, SL_HIT, or EXPIRED."""
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            UPDATE ai_signals SET
+                status = ?, resolved_at = ?, close_price = ?,
+                pnl_r = ?, pnl_usd = ?, duration_minutes = ?
+            WHERE id = ? AND status = 'PENDING'
+            """,
+            (status, resolved_at, close_price, float(pnl_r), float(pnl_usd), int(duration_minutes), signal_id),
+        )
+    return get_ai_signal(signal_id, db_path=db_path)

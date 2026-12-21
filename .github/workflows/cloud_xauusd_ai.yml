@@ -1,0 +1,60 @@
+name: Cloud XAUUSD AI Signal Bot
+
+on:
+  schedule:
+    # Hafta ici (Pzt-Cum) her 15 dakikada bir (UTC)
+    - cron: "*/15 * * * 1-5"
+
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Telegram mesaji gondermeden sadece test et (true/false)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cloud-xauusd-ai
+  cancel-in-progress: false
+
+jobs:
+  analyze-and-track:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install yfinance
+        run: pip install --quiet yfinance
+
+      - name: Run Cloud XAUUSD AI Bot
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          CLOUD_DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: python scripts/cloud_xauusd_bot.py
+
+      - name: Commit updated shadow journal if changed
+        run: |
+          if [ -f data/cloud_signal_journal.json ] || [ -f data/cloud_signal_journal.csv ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -f data/cloud_signal_journal.json data/cloud_signal_journal.csv 2>/dev/null || true
+            if ! git diff --cached --quiet; then
+              git commit -m "chore(cloud-ai): update XAUUSD shadow journal"
+              git push
+            fi
+          fi

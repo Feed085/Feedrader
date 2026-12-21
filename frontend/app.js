@@ -783,9 +783,120 @@ async function loadReminders() {
   });
 }
 
+/* -------------------- AI SIGNALS -------------------- */
+function renderSignalBreakdownTable(container, rows, colLabel) {
+  if (!rows || !rows.length) {
+    container.innerHTML = `<div class="muted-text">Henüz sonuçlanan sinyal yok.</div>`;
+    return;
+  }
+  container.innerHTML = `
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>${colLabel}</th>
+          <th>Sinyal</th>
+          <th>TP / SL</th>
+          <th>Win Rate</th>
+          <th>Net R</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows
+          .map((r) => {
+            const cls = r.net_r > 0 ? "profit" : (r.net_r < 0 ? "loss" : "");
+            return `
+              <tr>
+                <td><strong>${r.label}</strong></td>
+                <td>${r.total}</td>
+                <td>${r.tp_hit} / ${r.sl_hit}</td>
+                <td>%${r.win_rate}</td>
+                <td class="${cls}"><strong>${r.net_r > 0 ? "+" : ""}${r.net_r.toFixed(1)}R</strong></td>
+              </tr>
+            `;
+          })
+          .join("")}
+      </tbody>
+    </table>
+  `;
+}
+
+async function loadSignals() {
+  const data = await api("/api/signals");
+  const badge = $("#sig-status-badge");
+  badge.classList.remove("status-idle", "status-ok", "status-warn");
+  badge.classList.add(data.enabled ? "status-ok" : "status-warn");
+  badge.textContent = data.enabled ? "İzleyici Aktif" : "Duraklatıldı";
+  $("#btn-toggle-signals").textContent = data.enabled ? "Duraklat" : "Aktifleştir";
+  $("#sig-meta-lbl").textContent = `${data.symbol} · Eşik ≥${data.min_score} · Her ${data.scan_interval_min} dk · Risk %${data.risk_pct}`;
+  $("#sig-journal-path").textContent = data.journal_path;
+
+  const st = data.stats;
+  $("#sig-total").textContent = st.total;
+  $("#sig-pending").textContent = `${st.pending} aktif`;
+  $("#sig-wl").textContent = `${st.tp_hit} TP / ${st.sl_hit} SL`;
+  $("#sig-expired").textContent = `${st.expired} exp`;
+  $("#sig-winrate").textContent = `%${st.win_rate.toFixed(1)}`;
+  const rEl = $("#sig-net-r");
+  rEl.textContent = `${st.net_r > 0 ? "+" : ""}${st.net_r.toFixed(1)}R`;
+  rEl.className = `kpi-main nums ${st.net_r > 0 ? "profit" : (st.net_r < 0 ? "loss" : "")}`;
+  $("#sig-net-usd").textContent = fmtMoney(st.net_usd, true);
+
+  const best = st.by_combo && st.by_combo[0];
+  $("#sig-best-combo").textContent = best ? best.label : "—";
+  $("#sig-best-combo-wr").textContent = best ? `%${best.win_rate} Win Rate (${best.tp_hit}/${best.sl_hit})` : "Henüz veri yok";
+
+  renderSignalBreakdownTable($("#sig-combos-table"), st.by_combo, "Kombinasyon");
+  renderSignalBreakdownTable($("#sig-sessions-table"), st.by_session, "Seans");
+
+  const listEl = $("#sig-list-table");
+  if (!data.signals || !data.signals.length) {
+    listEl.innerHTML = `<div class="muted-text">Henüz AI sinyali kaydedilmedi. MT5 açıkken otomatik taranır veya "Şimdi Tara" ile tetikleyebilirsiniz.</div>`;
+    return;
+  }
+  listEl.innerHTML = `
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Tarih</th>
+          <th>Yön</th>
+          <th>Puan</th>
+          <th>Giriş / SL / TP</th>
+          <th>Lot</th>
+          <th>Süre</th>
+          <th>Sonuç</th>
+          <th>Durum</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${data.signals
+          .map((s) => {
+            const pnlR = s.pnl_r != null ? `${s.pnl_r > 0 ? "+" : ""}${Number(s.pnl_r).toFixed(1)}R` : "—";
+            const pnlUsd = s.pnl_usd != null ? fmtMoney(s.pnl_usd, true) : "";
+            const cls = s.pnl_r > 0 ? "profit" : (s.pnl_r < 0 ? "loss" : "muted-text");
+            const dur = s.duration_minutes != null ? fmtDuration(s.duration_minutes * 60) : "—";
+            return `
+              <tr>
+                <td>${fmtLocalTime(s.created_at)}</td>
+                <td><span class="dir-badge dir-${s.direction}">${s.direction}</span></td>
+                <td><strong>${s.score}</strong></td>
+                <td>${Number(s.entry).toFixed(2)} / ${Number(s.sl).toFixed(2)} / ${Number(s.tp).toFixed(2)}</td>
+                <td>${Number(s.lot).toFixed(2)}</td>
+                <td>${dur}</td>
+                <td class="${cls}"><strong>${pnlR}</strong> ${pnlUsd}</td>
+                <td><span class="sig-badge sig-${s.status}">${s.status}</span></td>
+              </tr>
+            `;
+          })
+          .join("")}
+      </tbody>
+    </table>
+  `;
+}
+
 async function refreshAll() {
   await Promise.all([refreshStatus(), loadDashboard()]);
   if (state.activeTab === "analytics") await loadAnalytics();
+  if (state.activeTab === "signals") await loadSignals();
   if (state.activeTab === "settings") {
     await loadSettings();
     await loadReminders();
@@ -808,12 +919,41 @@ function initEvents() {
       $$(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
       $$(".tab-content").forEach((c) => c.classList.toggle("active", c.id === `tab-${tab}`));
       if (tab === "analytics") await loadAnalytics();
+      if (tab === "signals") await loadSignals();
       if (tab === "settings") {
         await loadSettings();
         await loadReminders();
       }
     });
   });
+
+  $("#btn-scan-signals").onclick = async () => {
+    const btn = $("#btn-scan-signals");
+    btn.disabled = true;
+    try {
+      const res = await api("/api/signals/scan", { method: "POST" });
+      showToast(res.message, res.ok ? "success" : "info");
+      await loadSignals();
+    } catch (err) {
+      showToast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  $("#btn-toggle-signals").onclick = async () => {
+    try {
+      const res = await api("/api/signals/toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      showToast(res.enabled ? "AI sinyal izleyicisi aktif." : "AI sinyal izleyicisi duraklatıldı.", "success");
+      await loadSignals();
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  };
 
   $("#btn-sync-now").onclick = () => runSync(false);
   $("#btn-full-resync").onclick = () => runSync(true);

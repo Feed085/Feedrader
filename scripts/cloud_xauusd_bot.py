@@ -1,0 +1,479 @@
+from __future__ import annotations
+
+import csv
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+# Allow running directly via `python scripts/cloud_xauusd_bot.py`
+BASE_DIR = Path(__file__).resolve().parent.parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
+from backend import signal_engine, xauusd_analyzer
+
+DEFAULT_JSON_PATH = BASE_DIR / "data" / "cloud_signal_journal.json"
+DEFAULT_CSV_PATH = BASE_DIR / "data" / "cloud_signal_journal.csv"
+
+JOURNAL_FIELDS = [
+    "id",
+    "created_at",
+    "symbol",
+    "direction",
+    "entry",
+    "sl",
+    "tp",
+    "lot",
+    "score",
+    "triggers",
+    "status",
+    "resolved_at",
+    "close_price",
+    "pnl_r",
+    "pnl_usd",
+    "duration_minutes",
+]
+
+GC_F_NOTE = "⚠️ Not: GC=F (altın vadeli) ile spot XAUUSD arasında küçük fiyat farkı olabilir."
+
+
+def _get_settings_from_env() -> dict[str, Any]:
+    return {
+        "starting_balance": float(os.getenv("SIGNAL_STARTING_BALANCE", "100000")),
+        "single_trade_risk_limit": float(os.getenv("SIGNAL_MAX_RISK_LIMIT", "1200")),
+        "signal_risk_pct": float(os.getenv("SIGNAL_RISK_PCT", "0.5")),
+        "signal_min_score": int(os.getenv("SIGNAL_MIN_SCORE", "80")),
+        "signal_rr_ratio": float(os.getenv("SIGNAL_RR_RATIO", "2.0")),
+        "signal_expiry_hours": int(os.getenv("SIGNAL_EXPIRY_HOURS", "24")),
+        "signal_cooldown_min": int(os.getenv("SIGNAL_COOLDOWN_MIN", "45")),
+        "signal_symbol": os.getenv("CLOUD_SIGNAL_SYMBOL", "GC=F").strip() or "GC=F",
+    }
+
+
+def _normalize_df_rows(df: Any) -> list[dict[str, Any]]:
+    """Convert a yfinance pandas DataFrame (including MultiIndex columns) to OHLC dicts."""
+    if df is None or getattr(df, "empty", True):
+        return []
+
+    cols = df.columns
+    is_multi = hasattr(cols, "levels")
+    out: list[dict[str, Any]] = []
+    for idx, row in df.iterrows():
+        def _val(col_name: str) -> float:
+            if is_multi:
+                val = row[col_name]
+                return float(val.iloc[0]) if hasattr(val, "iloc") else float(val)
+            return float(row[col_name])
+
+        dt = idx.to_pydatetime() if hasattr(idx, "to_pydatetime") else datetime.fromisoformat(str(idx))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        else:
+            dt = dt.astimezone(timezone.utc)
+
+        out.append(
+            {
+                "time": dt.isoformat(),
+                "open": _val("Open"),
+                "high": _val("High"),
+                "low": _val("Low"),
+                "close": _val("Close"),
+                "tick_volume": int(_val("Volume")) if "Volume" in (cols.get_level_values(0) if is_multi else cols) else 0,
+            }
+        )
+    return out
+
+
+def fetch_yfinance_bundle(symbol: str = "GC=F") -> dict[str, list[dict[str, Any]]] | None:
+    """Fetch 5m, 15m, and 1h OHLC candles using yfinance (free, no API key required)."""
+    try:
+        import yfinance as yf  # type: ignore
+    except ImportError:
+        print("yfinance kurulu degil.", file=sys.stderr)
+        return None
+
+    specs = (
+        ("M5", "5m", "5d"),
+        ("M15", "15m", "1mo"),
+        ("H1", "1h", "1mo"),
+    )
+    bundle: dict[str, list[dict[str, Any]]] = {}
+    for label, interval, period in specs:
+        try:
+            df = yf.download(
+                tickers=symbol,
+                period=period,
+                interval=interval,
+                progress=False,
+                auto_adjust=False,
+            )
+            candles = _normalize_df_rows(df)
+            if not candles:
+                print(f"yfinance {symbol} {interval} verisi bos dondu.", file=sys.stderr)
+                return None
+            bundle[label] = candles
+        except Exception as exc:
+            print(f"yfinance {symbol} {interval} hatasi: {exc}", file=sys.stderr)
+            return None
+    return bundle
+
+
+def fetch_twelvedata_bundle(symbol: str = "XAU/USD") -> dict[str, list[dict[str, Any]]] | None:
+    """Optional free-tier Twelve Data fallback when TWELVE_DATA_API_KEY is configured."""
+    api_key = os.getenv("TWELVE_DATA_API_KEY", "").strip()
+    if not api_key:
+        return None
+
+    bundle: dict[str, list[dict[str, Any]]] = {}
+    for label, interval, outputsize in (("M5", "5min", 250), ("M15", "15min", 150), ("H1", "1h", 120)):
+        url = (
+            f"https://api.twelvedata.com/time_series?symbol={symbol}"
+            f"&interval={interval}&outputsize={outputsize}&apikey={api_key}"
+        )
+        try:
+            with urllib.request.urlopen(url, timeout=15) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            values = data.get("values") or []
+            if not values:
+                return None
+            values.reverse()
+            candles = []
+            for v in values:
+                dt = datetime.fromisoformat(v["datetime"]).replace(tzinfo=timezone.utc)
+                candles.append(
+                    {
+                        "time": dt.isoformat(),
+                        "open": float(v["open"]),
+                        "high": float(v["high"]),
+                        "low": float(v["low"]),
+                        "close": float(v["close"]),
+                        "tick_volume": 0,
+                    }
+                )
+            bundle[label] = candles
+        except Exception as exc:
+            print(f"Twelve Data {interval} hatasi: {exc}", file=sys.stderr)
+            return None
+    return bundle
+
+
+def load_journal(json_path: Path = DEFAULT_JSON_PATH) -> list[dict[str, Any]]:
+    if not json_path.exists():
+        return []
+    try:
+        data = json.loads(json_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def save_journal(
+    signals: list[dict[str, Any]],
+    json_path: Path = DEFAULT_JSON_PATH,
+    csv_path: Path = DEFAULT_CSV_PATH,
+) -> None:
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    json_path.write_text(json.dumps(signals, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    with csv_path.open("w", newline="", encoding="utf-8") as fh:
+        writer = csv.DictWriter(fh, fieldnames=JOURNAL_FIELDS)
+        writer.writeheader()
+        for s in signals:
+            writer.writerow(
+                {
+                    "id": s["id"],
+                    "created_at": s["created_at"],
+                    "symbol": s["symbol"],
+                    "direction": s["direction"],
+                    "entry": s["entry"],
+                    "sl": s["sl"],
+                    "tp": s["tp"],
+                    "lot": s["lot"],
+                    "score": s["score"],
+                    "triggers": ",".join(s.get("triggers") or []),
+                    "status": s["status"],
+                    "resolved_at": s.get("resolved_at") or "",
+                    "close_price": s.get("close_price") if s.get("close_price") is not None else "",
+                    "pnl_r": s.get("pnl_r") if s.get("pnl_r") is not None else "",
+                    "pnl_usd": s.get("pnl_usd") if s.get("pnl_usd") is not None else "",
+                    "duration_minutes": s.get("duration_minutes") if s.get("duration_minutes") is not None else "",
+                }
+            )
+
+
+def send_telegram_message(text: str) -> bool:
+    """Send Telegram message using stdlib urllib.request (skips silently if dry_run/missing token)."""
+    if os.getenv("CLOUD_DRY_RUN", "").lower() in ("1", "true", "yes"):
+        print(f"[DRY_RUN Telegram]\n{text}\n")
+        return True
+
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+    if not token or not chat_id:
+        print("UYARI: TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID tanimli degil; mesaj atlandi.", file=sys.stderr)
+        return False
+
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload = json.dumps({"chat_id": chat_id, "text": text}).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            return bool(data.get("ok"))
+    except (urllib.error.HTTPError, urllib.error.URLError) as exc:
+        print(f"Telegram gonderim hatasi: {exc}", file=sys.stderr)
+        return False
+
+
+def compute_stats(signals: list[dict[str, Any]]) -> dict[str, Any]:
+    tp_hit = sum(1 for s in signals if s["status"] == "TP_HIT")
+    sl_hit = sum(1 for s in signals if s["status"] == "SL_HIT")
+    expired = sum(1 for s in signals if s["status"] == "EXPIRED")
+    pending = sum(1 for s in signals if s["status"] == "PENDING")
+    denom = tp_hit + sl_hit
+    return {
+        "total": len(signals),
+        "pending": pending,
+        "tp_hit": tp_hit,
+        "sl_hit": sl_hit,
+        "expired": expired,
+        "win_rate": round((tp_hit / denom) * 100.0, 1) if denom > 0 else 0.0,
+    }
+
+
+def evaluate_signal_resolution(
+    signal: dict[str, Any],
+    candles: list[dict[str, Any]],
+    now_utc: datetime,
+    expiry_hours: int = 24,
+    rr_ratio: float = 2.0,
+) -> dict[str, Any] | None:
+    """Resolve a PENDING signal against candles (conservative SL-first on same-bar touch)."""
+    created_dt = datetime.fromisoformat(signal["created_at"]).astimezone(timezone.utc)
+    entry = float(signal["entry"])
+    sl = float(signal["sl"])
+    tp = float(signal["tp"])
+    risk_usd = float(signal["risk_usd"])
+    direction = signal["direction"]
+    actual_rr = round(abs(tp - entry) / abs(entry - sl), 2) if abs(entry - sl) > 0 else rr_ratio
+
+    for c in candles:
+        c_dt = datetime.fromisoformat(c["time"]).astimezone(timezone.utc)
+        if c_dt < created_dt:
+            continue
+        high = float(c["high"])
+        low = float(c["low"])
+        if direction == "BUY":
+            hit_sl = low <= sl
+            hit_tp = high >= tp
+        else:
+            hit_sl = high >= sl
+            hit_tp = low <= tp
+
+        if hit_sl or hit_tp:
+            dur_min = max(0, int((c_dt - created_dt).total_seconds() // 60))
+            if hit_sl:
+                return {
+                    "status": "SL_HIT",
+                    "resolved_at": c_dt.isoformat(),
+                    "close_price": sl,
+                    "pnl_r": -1.0,
+                    "pnl_usd": round(-risk_usd, 2),
+                    "duration_minutes": dur_min,
+                }
+            return {
+                "status": "TP_HIT",
+                "resolved_at": c_dt.isoformat(),
+                "close_price": tp,
+                "pnl_r": round(actual_rr, 2),
+                "pnl_usd": round(risk_usd * actual_rr, 2),
+                "duration_minutes": dur_min,
+            }
+
+    if now_utc - created_dt >= timedelta(hours=expiry_hours):
+        last_close = float(candles[-1]["close"]) if candles else entry
+        dur_min = max(0, int((now_utc - created_dt).total_seconds() // 60))
+        return {
+            "status": "EXPIRED",
+            "resolved_at": now_utc.isoformat(),
+            "close_price": round(last_close, 2),
+            "pnl_r": 0.0,
+            "pnl_usd": 0.0,
+            "duration_minutes": dur_min,
+        }
+    return None
+
+
+def _fmt_duration(minutes: int | None) -> str:
+    m = max(0, int(minutes or 0))
+    return f"{m // 60}s {m % 60}dk" if m >= 60 else f"{m}dk"
+
+
+def format_new_signal_text(signal: dict[str, Any], settings: dict[str, Any]) -> str:
+    bal = float(settings["starting_balance"])
+    bal_label = f"${int(bal // 1000)}K" if bal >= 1000 and bal % 1000 == 0 else f"${bal:,.0f}"
+    risk_pct = float(settings["signal_risk_pct"])
+    rr = float(settings["signal_rr_ratio"])
+    risk_usd = float(signal["risk_usd"])
+    tp_usd = round(risk_usd * rr, 2)
+    pips = round(abs(float(signal["entry"]) - float(signal["sl"])) * 10, 1)
+    return (
+        f"🔔 XAUUSD (Cloud) Sinyal Adayı (Puan: {signal['score']}/100)\n"
+        f"Yön: {signal['direction']}\n"
+        f"Tetik: {signal.get('trigger_label') or ', '.join(signal.get('triggers') or [])}\n"
+        f"Seans: {signal.get('session') or '-'}\n"
+        f"Giriş: {signal['entry']:.2f}\n"
+        f"SL: {signal['sl']:.2f} ({pips:g} pip / -${risk_usd:,.2f} risk)\n"
+        f"TP: {signal['tp']:.2f} (1:{rr:g} R:R / +${tp_usd:,.2f})\n"
+        f"Önerilen Lot (BEM {bal_label} - %{risk_pct:g} risk): {signal['lot']:.2f} lot\n"
+        f"{GC_F_NOTE}\n"
+        "Not: Bulut gölge takibine alındı. Otomatik işlem açılmaz; karar sana ait."
+    )
+
+
+def format_resolution_text(sig: dict[str, Any], stats: dict[str, Any]) -> str:
+    status = sig["status"]
+    if status == "TP_HIT":
+        header = "✅ TUTTU (TP_HIT)"
+    elif status == "SL_HIT":
+        header = "❌ TUTMADI (SL_HIT)"
+    else:
+        header = "⏱️ SÜRESİ DOLDU (EXPIRED)"
+
+    pnl_r = float(sig.get("pnl_r") or 0.0)
+    pnl_usd = float(sig.get("pnl_usd") or 0.0)
+    r_str = f"+{pnl_r:.1f}R" if pnl_r > 0 else f"{pnl_r:.1f}R"
+    usd_str = f"+${pnl_usd:,.2f}" if pnl_usd >= 0 else f"-${abs(pnl_usd):,.2f}"
+    return (
+        f"{header} — Cloud XAUUSD AI\n"
+        f"Sinyal: {sig['symbol']} {sig['direction']} (Giriş: {sig['entry']:.2f} -> Çıkış: {float(sig['close_price']):.2f})\n"
+        f"Sonuç: {r_str} ({usd_str}) | Süre: {_fmt_duration(sig.get('duration_minutes'))}\n"
+        f"Cloud AI Karnesi: {stats['tp_hit']} TP / {stats['sl_hit']} SL (%{stats['win_rate']:.1f} Win Rate)"
+    )
+
+
+def run_cloud_cycle(
+    bundle: dict[str, list[dict[str, Any]]] | None = None,
+    json_path: Path = DEFAULT_JSON_PATH,
+    csv_path: Path = DEFAULT_CSV_PATH,
+    settings: dict[str, Any] | None = None,
+    now_utc: datetime | None = None,
+    notify_fn: Any = None,
+    force_market_open: bool = False,
+) -> dict[str, Any]:
+    """Run one complete cloud shadow-tracking + analysis cycle."""
+    cfg = settings or _get_settings_from_env()
+    dt_utc = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    send_fn = notify_fn or send_telegram_message
+
+    if not force_market_open and not xauusd_analyzer.is_market_open(dt_utc):
+        return {"ok": True, "skipped": True, "changed": False, "message": "Piyasa kapali (hafta sonu)."}
+
+    data_bundle = bundle or fetch_yfinance_bundle(cfg["signal_symbol"]) or fetch_twelvedata_bundle("XAU/USD")
+    if not data_bundle:
+        return {"ok": False, "skipped": False, "changed": False, "message": "Bulut veri kaynagindan mum verisi alinamadi."}
+
+    signals = load_journal(json_path)
+    changed = False
+    resolved_items: list[dict[str, Any]] = []
+
+    # 1. Resolve PENDING signals first
+    for sig in signals:
+        if sig.get("status") != "PENDING":
+            continue
+        outcome = evaluate_signal_resolution(
+            sig,
+            data_bundle["M5"],
+            now_utc=dt_utc,
+            expiry_hours=int(cfg["signal_expiry_hours"]),
+            rr_ratio=float(cfg["signal_rr_ratio"]),
+        )
+        if not outcome:
+            continue
+        sig.update(outcome)
+        changed = True
+        resolved_items.append(sig)
+        stats = compute_stats(signals)
+        send_fn(format_resolution_text(sig, stats))
+
+    # 2. Analyze fresh candles for new signal candidate
+    analysis = xauusd_analyzer.analyze_structure(
+        data_bundle["M5"],
+        data_bundle["M15"],
+        data_bundle["H1"],
+        symbol="XAUUSD",
+        now_utc=dt_utc,
+    )
+    candidate = signal_engine.build_signal_candidate(
+        analysis,
+        cfg,
+        recent_signals=signals[-30:],
+        now_utc=dt_utc,
+    )
+
+    new_signal = None
+    if candidate:
+        next_id = max((int(s["id"]) for s in signals), default=0) + 1
+        new_signal = {
+            "id": next_id,
+            "created_at": candidate["created_at"],
+            "symbol": f"XAUUSD ({cfg['signal_symbol']})",
+            "direction": candidate["direction"],
+            "entry": candidate["entry"],
+            "sl": candidate["sl"],
+            "tp": candidate["tp"],
+            "risk_usd": candidate["risk_usd"],
+            "lot": candidate["lot"],
+            "score": candidate["score"],
+            "triggers": candidate["triggers"],
+            "trigger_label": candidate["trigger_label"],
+            "session": candidate["session"],
+            "status": "PENDING",
+            "resolved_at": None,
+            "close_price": None,
+            "pnl_r": None,
+            "pnl_usd": None,
+            "duration_minutes": None,
+        }
+        signals.append(new_signal)
+        changed = True
+        send_fn(format_new_signal_text(new_signal, cfg))
+
+    if changed:
+        save_journal(signals, json_path=json_path, csv_path=csv_path)
+
+    return {
+        "ok": True,
+        "skipped": False,
+        "changed": changed,
+        "price": analysis["price"],
+        "trend_h1": analysis["trend_h1"],
+        "trend_m15": analysis["trend_m15"],
+        "session": analysis["session"]["name"],
+        "resolved": resolved_items,
+        "new_signal": new_signal,
+        "stats": compute_stats(signals),
+    }
+
+
+def main() -> int:
+    event_name = os.getenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    force_open = event_name == "workflow_dispatch"
+    res = run_cloud_cycle(force_market_open=force_open)
+    print(json.dumps({k: v for k, v in res.items() if k != "resolved"}, ensure_ascii=False, indent=2, default=str))
+    return 0 if res.get("ok") else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

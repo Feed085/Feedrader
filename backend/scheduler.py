@@ -10,7 +10,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
-from backend import database, mt5_sync, notifier
+from backend import database, mt5_sync, notifier, signal_tracker
 
 logger = logging.getLogger("feedrader.scheduler")
 
@@ -59,10 +59,17 @@ async def _run_auto_sync_job(db_path: Path | str | None = None) -> None:
         )
 
 
+async def _run_signal_scan_job(db_path: Path | str | None = None) -> None:
+    try:
+        await asyncio.to_thread(signal_tracker.run_signal_cycle, db_path, False)
+    except Exception as exc:
+        logger.exception("AI sinyal tarama hatası: %s", exc)
+
+
 def reload_scheduler_jobs(db_path: Path | str | None = None) -> list[dict[str, Any]]:
-    """Synchronize APScheduler jobs with enabled reminders and auto-sync interval."""
+    """Synchronize APScheduler jobs with enabled reminders, auto-sync, and AI signal scanner."""
     for job in list(scheduler.get_jobs()):
-        if job.id.startswith("reminder_") or job.id == "mt5_auto_sync":
+        if job.id.startswith("reminder_") or job.id in ("mt5_auto_sync", "ai_signal_scan"):
             scheduler.remove_job(job.id)
 
     reminders = database.list_reminders(db_path=db_path)
@@ -96,6 +103,17 @@ def reload_scheduler_jobs(db_path: Path | str | None = None) -> list[dict[str, A
             _run_auto_sync_job,
             trigger=IntervalTrigger(minutes=interval_min),
             id="mt5_auto_sync",
+            args=[db_path],
+            replace_existing=True,
+            misfire_grace_time=60,
+        )
+
+    signal_interval = int(settings.get("signal_scan_interval_min", 3) or 0)
+    if settings.get("signals_enabled", True) and signal_interval > 0:
+        scheduler.add_job(
+            _run_signal_scan_job,
+            trigger=IntervalTrigger(minutes=signal_interval),
+            id="ai_signal_scan",
             args=[db_path],
             replace_existing=True,
             misfire_grace_time=60,

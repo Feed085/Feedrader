@@ -36,6 +36,7 @@
       <div class="tabs-left">
         <button class="tab-btn active" data-tab="calendar">Takvim</button>
         <button class="tab-btn" data-tab="analytics">İstatistikler</button>
+        <button class="tab-btn" data-tab="signals">AI Sinyaller</button>
         <button class="tab-btn" data-tab="settings">Ayarlar</button>
       </div>
       <span class="bem-scope-tag">BEM $100K One Challenge · Sadece Kapanmış İşlemler</span>
@@ -218,7 +219,64 @@
       </div>
     </main>
 
-    <!-- TAB 3: SETTINGS & REMINDERS -->
+    <!-- TAB 3: AI SIGNALS & SHADOW JOURNAL -->
+    <main class="tab-content" id="tab-signals">
+      <div class="signals-toolbar">
+        <div class="signals-title-group">
+          <h3 style="margin:0;font-size:15px;font-weight:600;">XAUUSD AI Sinyal &amp; Yapı Analiz Asistanı</h3>
+          <span id="sig-status-badge" class="status-pill status-idle">Yükleniyor</span>
+          <span class="muted-text" id="sig-meta-lbl">—</span>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-toggle-signals" class="btn btn-secondary btn-sm">Duraklat</button>
+          <button id="btn-scan-signals" class="btn btn-primary btn-sm">Şimdi Tara</button>
+        </div>
+      </div>
+
+      <div class="signals-kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-head"><span class="kpi-label">Toplam Sinyal</span><span class="kpi-sub-val nums" id="sig-pending">0 aktif</span></div>
+          <div class="kpi-main nums" id="sig-total">0</div>
+          <div class="kpi-foot nums"><span id="sig-wl">0 TP / 0 SL</span><span id="sig-expired">0 exp</span></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-head"><span class="kpi-label">Tutma Oranı (Win Rate)</span><span class="kpi-sub-val">TP / (TP+SL)</span></div>
+          <div class="kpi-main nums" id="sig-winrate">%0.0</div>
+          <div class="kpi-foot nums"><span>Gölge takip karnesi</span></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-head"><span class="kpi-label">Net R · USD</span><span class="kpi-sub-val">1:2 R:R</span></div>
+          <div class="kpi-main nums" id="sig-net-r">0.0R</div>
+          <div class="kpi-foot nums"><span id="sig-net-usd">$0.00</span><span>Otomatik işlem açılmaz</span></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-head"><span class="kpi-label">En İyi Kombinasyon</span><span class="kpi-sub-val">Yapı</span></div>
+          <div class="kpi-main nums" style="font-size:15px;" id="sig-best-combo">—</div>
+          <div class="kpi-foot nums"><span id="sig-best-combo-wr">Henüz veri yok</span></div>
+        </div>
+      </div>
+
+      <div class="analytics-grid" style="margin-bottom:12px;">
+        <div class="panel-card">
+          <div class="panel-card-header"><h3>Kurallara Göre Başarı Oranı</h3></div>
+          <div id="sig-combos-table" class="table-wrap"></div>
+        </div>
+        <div class="panel-card">
+          <div class="panel-card-header"><h3>Seanslara Göre Başarı Oranı</h3></div>
+          <div id="sig-sessions-table" class="table-wrap"></div>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="panel-card-header">
+          <h3>Son AI Sinyalleri &amp; Gölge Takip Günlüğü</h3>
+          <span class="muted-text" id="sig-journal-path">data/ai_signal_journal.csv</span>
+        </div>
+        <div id="sig-list-table" class="table-wrap"></div>
+      </div>
+    </main>
+
+    <!-- TAB 4: SETTINGS & REMINDERS -->
     <main class="tab-content" id="tab-settings">
       <div class="settings-layout">
         <div class="panel-card">
