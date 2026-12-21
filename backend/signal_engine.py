@@ -159,11 +159,16 @@ def build_signal_candidate(
     recent_signals: list[dict[str, Any]] | None = None,
     weights: dict[str, int] | None = None,
     now_utc: datetime | None = None,
+    news_status: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """
     Score BUY and SELL setups from SMC/ICT analysis, filter by `signal_min_score`,
+    skip during High-Impact USD news blackout (±30 min),
     compute structural SL + ATR buffer, 1:2 R:R TP, BEM-safe lot size, and anti-spam cooldown.
     """
+    if news_status and news_status.get("news_blackout"):
+        return None
+
     w = {**DEFAULT_WEIGHTS, **(weights or {})}
     min_score = int(settings.get("signal_min_score", 80))
     rr_ratio = float(settings.get("signal_rr_ratio", 2.0))
@@ -244,6 +249,7 @@ def build_signal_candidate(
         "triggers": triggers,
         "trigger_label": trigger_label,
         "session": (analysis.get("session") or {}).get("name", "Asia"),
+        "news_note": (news_status or {}).get("same_day_note"),
     }
 
     price_band = max(3.0, atr * 1.5) if "XAU" in symbol.upper() else max(0.001, atr * 1.5)

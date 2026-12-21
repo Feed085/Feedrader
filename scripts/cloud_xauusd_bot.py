@@ -15,7 +15,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from backend import signal_engine, xauusd_analyzer
+from backend import news_filter, signal_engine, xauusd_analyzer
 
 DEFAULT_JSON_PATH = BASE_DIR / "data" / "cloud_signal_journal.json"
 DEFAULT_CSV_PATH = BASE_DIR / "data" / "cloud_signal_journal.csv"
@@ -328,7 +328,7 @@ def format_new_signal_text(signal: dict[str, Any], settings: dict[str, Any]) -> 
     risk_usd = float(signal["risk_usd"])
     tp_usd = round(risk_usd * rr, 2)
     pips = round(abs(float(signal["entry"]) - float(signal["sl"])) * 10, 1)
-    return (
+    msg = (
         f"🔔 XAUUSD (Cloud) Sinyal Adayı (Puan: {signal['score']}/100)\n"
         f"Yön: {signal['direction']}\n"
         f"Tetik: {signal.get('trigger_label') or ', '.join(signal.get('triggers') or [])}\n"
@@ -340,6 +340,9 @@ def format_new_signal_text(signal: dict[str, Any], settings: dict[str, Any]) -> 
         f"{GC_F_NOTE}\n"
         "Not: Bulut gölge takibine alındı. Otomatik işlem açılmaz; karar sana ait."
     )
+    if signal.get("news_note"):
+        msg += f"\n{signal['news_note']}"
+    return msg
 
 
 def format_resolution_text(sig: dict[str, Any], stats: dict[str, Any]) -> str:
@@ -407,7 +410,12 @@ def run_cloud_cycle(
         stats = compute_stats(signals)
         send_fn(format_resolution_text(sig, stats))
 
-    # 2. Analyze fresh candles for new signal candidate
+    # 2. Check High-Impact USD news blackout (±30 min)
+    news_status = news_filter.check_usd_news(
+        now_utc=dt_utc,
+        window_minutes=30,
+        tz_name=os.getenv("DEFAULT_TIMEZONE", "Europe/Istanbul"),
+    )
     analysis = xauusd_analyzer.analyze_structure(
         data_bundle["M5"],
         data_bundle["M15"],
@@ -415,11 +423,34 @@ def run_cloud_cycle(
         symbol="XAUUSD",
         now_utc=dt_utc,
     )
+    if news_status.get("news_blackout"):
+        ev = news_status.get("blocking_event") or {}
+        skip_msg = f"Skipped due to High-Impact USD News: {ev.get('title', 'USD High')}"
+        print(skip_msg)
+        if changed:
+            save_journal(signals, json_path=json_path, csv_path=csv_path)
+        return {
+            "ok": True,
+            "skipped": True,
+            "news_blackout": True,
+            "changed": changed,
+            "price": analysis["price"],
+            "trend_h1": analysis["trend_h1"],
+            "trend_m15": analysis["trend_m15"],
+            "session": analysis["session"]["name"],
+            "resolved": resolved_items,
+            "new_signal": None,
+            "message": skip_msg,
+            "stats": compute_stats(signals),
+        }
+
+    # 3. Analyze fresh candles for new signal candidate
     candidate = signal_engine.build_signal_candidate(
         analysis,
         cfg,
         recent_signals=signals[-30:],
         now_utc=dt_utc,
+        news_status=news_status,
     )
 
     new_signal = None
@@ -440,6 +471,7 @@ def run_cloud_cycle(
             "triggers": candidate["triggers"],
             "trigger_label": candidate["trigger_label"],
             "session": candidate["session"],
+            "news_note": candidate.get("news_note"),
             "status": "PENDING",
             "resolved_at": None,
             "close_price": None,

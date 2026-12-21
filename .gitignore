@@ -9,4 +9,5 @@ data/trades.db-shm
 data/screenshots/
 data/server.log
 data/ai_signal_journal.csv
+data/ff_calendar_cache.json
 Feedrader/

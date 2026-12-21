@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from backend import database, notifier, signal_engine, xauusd_analyzer
+from backend import database, news_filter, notifier, signal_engine, xauusd_analyzer
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_JOURNAL_PATH = BASE_DIR / "data" / "ai_signal_journal.csv"
@@ -102,6 +102,8 @@ def format_new_signal_message(signal: dict[str, Any], settings: dict[str, Any]) 
         f"Önerilen Lot (BEM {bal_label} - %{risk_pct:g} risk): {signal['lot']:.2f} lot\n"
         "Not: Arka planda takibe alındı. Otomatik işlem açılmaz; karar ve onay sana ait."
     )
+    if signal.get("news_note"):
+        body += f"\n{signal['news_note']}"
     return title, body
 
 
@@ -341,30 +343,60 @@ def run_signal_cycle(
 
     resolved = resolve_pending_signals(bundle["M5"], db_path=db_path, notify=True, now_utc=dt_utc)
 
-    analysis = xauusd_analyzer.analyze_structure(
-        bundle["M5"], bundle["M15"], bundle["H1"], symbol=symbol, now_utc=dt_utc
+    news_status = news_filter.check_usd_news(
+        now_utc=dt_utc,
+        window_minutes=30,
+        tz_name=settings.get("timezone", "Europe/Istanbul"),
     )
-    recent = database.list_ai_signals(limit=30, db_path=db_path)
-    candidate = signal_engine.build_signal_candidate(analysis, settings, recent_signals=recent, now_utc=dt_utc)
-
     saved_signal = None
-    if candidate:
-        saved_signal = database.create_ai_signal(candidate, db_path=db_path)
-        export_journal_csv(db_path=db_path)
-        title, body = format_new_signal_message(saved_signal, settings)
-        notifier.dispatch_notification(
-            title=title,
-            message=body,
-            send_telegram=True,
-            send_desktop=True,
-            settings=settings,
+    blackout_msg = None
+    if news_status.get("news_blackout"):
+        ev = news_status.get("blocking_event") or {}
+        blackout_msg = f"Skipped due to High-Impact USD News: {ev.get('title', 'USD High')}"
+        print(blackout_msg)
+    else:
+        analysis = xauusd_analyzer.analyze_structure(
+            bundle["M5"], bundle["M15"], bundle["H1"], symbol=symbol, now_utc=dt_utc
         )
+        recent = database.list_ai_signals(limit=30, db_path=db_path)
+        candidate = signal_engine.build_signal_candidate(
+            analysis,
+            settings,
+            recent_signals=recent,
+            now_utc=dt_utc,
+            news_status=news_status,
+        )
+        if candidate:
+            saved_signal = database.create_ai_signal(candidate, db_path=db_path)
+            if candidate.get("news_note"):
+                saved_signal["news_note"] = candidate["news_note"]
+            export_journal_csv(db_path=db_path)
+            title, body = format_new_signal_message(saved_signal, settings)
+            notifier.dispatch_notification(
+                title=title,
+                message=body,
+                send_telegram=True,
+                send_desktop=True,
+                settings=settings,
+            )
 
-    msg = (
-        f"Yeni sinyal bulundu ({saved_signal['direction']} {saved_signal['score']}/100)."
-        if saved_signal
-        else f"Tarama tamamlandı ({symbol} @ {analysis['price']}). Eşik üzeri setup yok."
-    )
+    if blackout_msg:
+        msg = blackout_msg
+        analysis_summary = None
+    else:
+        msg = (
+            f"Yeni sinyal bulundu ({saved_signal['direction']} {saved_signal['score']}/100)."
+            if saved_signal
+            else f"Tarama tamamlandı ({symbol} @ {analysis['price']}). Eşik üzeri setup yok."
+        )
+        analysis_summary = {
+            "price": analysis["price"],
+            "trend_h1": analysis["trend_h1"],
+            "trend_m15": analysis["trend_m15"],
+            "atr_m5": analysis["atr_m5"],
+            "session": analysis["session"]["name"],
+            "fvg_m5_count": analysis["fvg_m5_count"],
+        }
     if resolved:
         msg += f" {len(resolved)} sinyal sonuçlandı."
 
@@ -372,14 +404,8 @@ def run_signal_cycle(
         "ok": True,
         "connected": True,
         "symbol": symbol,
-        "analysis": {
-            "price": analysis["price"],
-            "trend_h1": analysis["trend_h1"],
-            "trend_m15": analysis["trend_m15"],
-            "atr_m5": analysis["atr_m5"],
-            "session": analysis["session"]["name"],
-            "fvg_m5_count": analysis["fvg_m5_count"],
-        },
+        "news_blackout": bool(news_status.get("news_blackout")),
+        "analysis": analysis_summary,
         "resolved": resolved,
         "new_signal": saved_signal,
         "message": msg,
