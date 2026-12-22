@@ -62,4 +62,4 @@ def test_manual_dispatch_and_main_success(monkeypatch):
     assert rc == 0
     assert sent["token"] == "dummy-token"
     assert sent["chat_id"] == "123456"
-    assert "Cuma kapanış yaklaşıyor" in sent["text"]
+    assert "Cuma Kapanış" in sent["text"]

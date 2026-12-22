@@ -81,26 +81,16 @@ def _fmt_duration_tr(minutes: int | None) -> str:
 
 
 def format_new_signal_message(signal: dict[str, Any], settings: dict[str, Any]) -> tuple[str, str]:
-    """Format Telegram notification text for a new AI signal candidate."""
-    bal = float(settings.get("starting_balance", 100000.0))
-    bal_label = f"${int(bal // 1000)}K" if bal >= 1000 and bal % 1000 == 0 else f"${bal:,.0f}"
-    risk_pct = float(settings.get("signal_risk_pct", 0.5))
+    """Format compact mobile-friendly Telegram message for a new MT5 AI signal."""
     rr = float(settings.get("signal_rr_ratio", 2.0))
     risk_usd = float(signal["risk_usd"])
-    tp_usd = round(risk_usd * rr, 2)
-    dist = abs(float(signal["entry"]) - float(signal["sl"]))
-    pips = round(dist * 10, 1) if "XAU" in signal["symbol"].upper() else round(dist * 10000, 1)
+    trig = signal.get("trigger_label") or ", ".join(signal.get("triggers") or [])
 
-    title = f"🔔 {signal['symbol']} Sinyal Adayı (Puan: {signal['score']}/100)"
+    title = f"🔔 {signal['symbol']} {signal['direction']} · {signal['score']}/100 [MT5]"
     body = (
-        f"Yön: {signal['direction']}\n"
-        f"Tetik: {signal.get('trigger_label') or ', '.join(signal.get('triggers') or [])}\n"
-        f"Seans: {signal.get('session') or '-'}\n"
-        f"Giriş: {signal['entry']:.2f}\n"
-        f"SL: {signal['sl']:.2f} ({pips:g} pip / -${risk_usd:,.2f} risk)\n"
-        f"TP: {signal['tp']:.2f} (1:{rr:g} R:R / +${tp_usd:,.2f})\n"
-        f"Önerilen Lot (BEM {bal_label} - %{risk_pct:g} risk): {signal['lot']:.2f} lot\n"
-        "Not: Arka planda takibe alındı. Otomatik işlem açılmaz; karar ve onay sana ait."
+        f"Tetik: {trig}\n"
+        f"Giriş {signal['entry']:.2f} | SL {signal['sl']:.2f} | TP {signal['tp']:.2f}\n"
+        f"Lot: {signal['lot']:.2f} (-${risk_usd:,.0f} · 1:{rr:g}R)"
     )
     if signal.get("news_note"):
         body += f"\n{signal['news_note']}"
@@ -108,27 +98,26 @@ def format_new_signal_message(signal: dict[str, Any], settings: dict[str, Any]) 
 
 
 def format_resolution_message(resolved: dict[str, Any], stats: dict[str, Any]) -> tuple[str, str]:
-    """Format Telegram result message when a shadow-tracked signal closes."""
+    """Format compact Telegram result message when a shadow-tracked signal closes."""
     status = resolved["status"]
     if status == "TP_HIT":
-        icon, label = "✅", "TP_HIT (TUTTU)"
+        label = "✅ TP_HIT (TUTTU)"
     elif status == "SL_HIT":
-        icon, label = "❌", "SL_HIT (TUTMADI)"
+        label = "❌ SL_HIT (TUTMADI)"
     else:
-        icon, label = "⏱️", "EXPIRED (SÜRESİ DOLDU)"
+        label = "⏱️ EXPIRED"
 
     pnl_r = float(resolved.get("pnl_r") or 0.0)
     pnl_usd = float(resolved.get("pnl_usd") or 0.0)
     r_str = f"+{pnl_r:.1f}R" if pnl_r > 0 else f"{pnl_r:.1f}R"
-    usd_str = f"+${pnl_usd:,.2f}" if pnl_usd >= 0 else f"-${abs(pnl_usd):,.2f}"
+    usd_str = f"+${pnl_usd:,.0f}" if pnl_usd >= 0 else f"-${abs(pnl_usd):,.0f}"
     close_p = resolved.get("close_price")
     close_str = f"{float(close_p):.2f}" if close_p is not None else "-"
 
-    title = f"{icon} AI Sinyal Sonucu: {label}"
+    title = f"{label} · {resolved['direction']} {resolved['entry']:.2f} → {close_str}"
     body = (
-        f"Sinyal: {resolved['symbol']} {resolved['direction']} (Giriş: {resolved['entry']:.2f} -> Çıkış: {close_str})\n"
-        f"Sonuç: {r_str} ({usd_str}) | Süre: {_fmt_duration_tr(resolved.get('duration_minutes'))}\n"
-        f"Genel AI Karnesi: {stats['tp_hit']} TP / {stats['sl_hit']} SL (%{stats['win_rate']:.1f} Win Rate)"
+        f"{r_str} ({usd_str}) · {_fmt_duration_tr(resolved.get('duration_minutes'))} · "
+        f"Karne: {stats['tp_hit']} TP / {stats['sl_hit']} SL (%{stats['win_rate']:.1f})"
     )
     return title, body
 

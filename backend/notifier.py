@@ -144,73 +144,61 @@ def evaluate_and_notify_alerts(
     today_str = status["today"]
     week_start = status["week_start"]
 
-    # 1. Daily Personal Loss (-$70)
+    # 1. Daily Personal Loss
     if status["daily_personal_breached"]:
         res = _send_once(
             alert_key=f"daily_personal:{today_str}",
             alert_type="daily_personal",
-            title="FeedRader — Kişisel Günlük Limit Uyarısı",
-            message=(
-                f"⚠️ Bugünkü kapanmış net zararınız ${status['daily_pnl']:.2f} "
-                f"(Kişisel limit: ${status['daily_loss_personal']:.2f}). Bugünlük durmayı düşünün."
-            ),
+            title="⚠️ Günlük Limit",
+            message=f"${status['daily_pnl']:,.2f} (Limit: ${status['daily_loss_personal']:,.0f})",
             db_path=db_path,
             settings=settings,
         )
         if res:
             triggered.append(res)
 
-    # 2. Daily BEM Loss (-$150)
+    # 2. Daily BEM Loss
     if status["daily_bem_breached"]:
         res = _send_once(
             alert_key=f"daily_bem:{today_str}",
             alert_type="daily_bem",
-            title="FeedRader — BEM Günlük Limit İhlali!",
-            message=(
-                f"🚨 Bugünkü kapanmış net zararınız ${status['daily_pnl']:.2f} "
-                f"(BEM limiti: ${status['daily_loss_bem']:.2f}) seviyesini aştı!"
-            ),
+            title="🚨 BEM Günlük İhlal",
+            message=f"${status['daily_pnl']:,.2f} (Limit: ${status['daily_loss_bem']:,.0f})",
             db_path=db_path,
             settings=settings,
         )
         if res:
             triggered.append(res)
 
-    # 3. Weekly Loss (-$150)
+    # 3. Weekly Loss
     if status["weekly_limit_breached"]:
         res = _send_once(
             alert_key=f"weekly_limit:{week_start}",
             alert_type="weekly_limit",
-            title="FeedRader — Haftalık Zarar Limiti Uyarısı",
-            message=(
-                f"🛑 Bu haftaki kapanmış net zararınız ${status['weekly_pnl']:.2f} "
-                f"(Haftalık limit: ${status['weekly_loss_limit']:.2f}). Haftayı kapatıp analiz yapın."
-            ),
+            title="🛑 Haftalık Limit",
+            message=f"${status['weekly_pnl']:,.2f} (Limit: ${status['weekly_loss_limit']:,.0f})",
             db_path=db_path,
             settings=settings,
         )
         if res:
             triggered.append(res)
 
-    # 4. Consecutive Loss Streak (4 losses)
+    # 4. Consecutive Loss Streak
     if status["consecutive_loss_breached"]:
         ordered = sorted(trades, key=lambda t: (t["close_time"], t["id"]))
         streak_start_id = ordered[-status["current_losing_streak"]]["position_id"]
         res = _send_once(
             alert_key=f"consec_loss:{streak_start_id}:{status['consecutive_loss_limit']}",
             alert_type="consecutive_loss",
-            title="FeedRader — Ardışık Kayıp Alarmı",
-            message=(
-                f"🧠 {status['current_losing_streak']} üst üste kayıp! "
-                "Ara ver, intikam işlemi açma."
-            ),
+            title="🧠 Ardışık Kayıp",
+            message=f"{status['current_losing_streak']} üst üste kayıp · Ara ver!",
             db_path=db_path,
             settings=settings,
         )
         if res:
             triggered.append(res)
 
-    # 5. Single-trade risk > $60 (%1.2)
+    # 5. Single-trade risk limit
     check_ids = set(new_trade_ids) if new_trade_ids is not None else {
         t["id"] for t in trades if t["assigned_date"] == today_str
     }
@@ -222,11 +210,8 @@ def evaluate_and_notify_alerts(
             res = _send_once(
                 alert_key=f"trade_risk:{t['position_id']}",
                 alert_type="trade_risk",
-                title="FeedRader — Tek İşlem Risk İhlali",
-                message=(
-                    f"❗ {t['symbol']} ({t['direction']}) pozisyonunda "
-                    f"kapanmış sonuç ${t['net_profit']:.2f} (Limit: -${risk_limit:.2f} / %1,2)."
-                ),
+                title="❗ Risk İhlali",
+                message=f"{t['symbol']} {t['direction']} · ${t['net_profit']:,.2f} (Max -${risk_limit:,.0f})",
                 db_path=db_path,
                 settings=settings,
             )
@@ -238,11 +223,8 @@ def evaluate_and_notify_alerts(
         res = _send_once(
             alert_key=f"trailing_dd_personal:{status['high_water_mark']}",
             alert_type="trailing_dd_personal",
-            title="FeedRader — Trailing DD Kişisel Alarm",
-            message=(
-                f"⚠️ Zirveden (${status['high_water_mark']:.2f}) düşüş "
-                f"${status['current_trailing_dd']:.2f} (Alarm: ${status['max_trailing_dd_personal']:.2f})."
-            ),
+            title="⚠️ Trailing DD",
+            message=f"${status['current_trailing_dd']:,.2f} (Zirve ${status['high_water_mark']:,.0f} · Alarm ${status['max_trailing_dd_personal']:,.0f})",
             db_path=db_path,
             settings=settings,
         )
@@ -253,11 +235,8 @@ def evaluate_and_notify_alerts(
         res = _send_once(
             alert_key=f"trailing_dd_bem:{status['high_water_mark']}",
             alert_type="trailing_dd_bem",
-            title="FeedRader — BEM Max Trailing DD İhlali!",
-            message=(
-                f"🚨 Zirveden (${status['high_water_mark']:.2f}) düşüş "
-                f"${status['current_trailing_dd']:.2f} (BEM Limit: ${status['max_trailing_dd_bem']:.2f})!"
-            ),
+            title="🚨 BEM Max DD İhlali",
+            message=f"${status['current_trailing_dd']:,.2f} (Zirve ${status['high_water_mark']:,.0f} · Max ${status['max_trailing_dd_bem']:,.0f})",
             db_path=db_path,
             settings=settings,
         )
@@ -268,18 +247,14 @@ def evaluate_and_notify_alerts(
     if settings.get("trade_summary_notifications", True) and new_trade_ids:
         new_trades = [t for t in trades if t["id"] in set(new_trade_ids)]
         if len(new_trades) > 5:
-            # Bulk initial sync: send one digest instead of flooding Telegram
             total_new_pnl = sum(float(t["net_profit"]) for t in new_trades)
             sign = "+" if total_new_pnl >= 0 else "-"
             batch_key = f"trade_batch:{new_trades[0]['position_id']}:{new_trades[-1]['position_id']}"
             res = _send_once(
                 alert_key=batch_key,
                 alert_type="trade_summary_batch",
-                title=f"FeedRader — {len(new_trades)} Yeni İşlem Senkronize Edildi",
-                message=(
-                    f"📥 {len(new_trades)} kapanmış işlem eklendi ({sign}${abs(total_new_pnl):.2f}).\n"
-                    f"Güncel Bakiye: ${status['current_balance']:,.2f}"
-                ),
+                title=f"📥 {len(new_trades)} Yeni İşlem",
+                message=f"{sign}${abs(total_new_pnl):,.2f} · Bakiye ${status['current_balance']:,.2f}",
                 db_path=db_path,
                 settings=settings,
             )
@@ -289,18 +264,14 @@ def evaluate_and_notify_alerts(
             for t in new_trades:
                 net_val = float(t["net_profit"])
                 icon = "✅" if net_val >= 0 else "🔴"
-                net_str = f"+${net_val:.2f}" if net_val >= 0 else f"-${abs(net_val):.2f}"
+                net_str = f"+${net_val:,.2f}" if net_val >= 0 else f"-${abs(net_val):,.2f}"
                 d_val = float(status["daily_pnl"])
-                d_str = f"+${d_val:.2f}" if d_val >= 0 else f"-${abs(d_val):.2f}"
+                d_str = f"+${d_val:,.2f}" if d_val >= 0 else f"-${abs(d_val):,.2f}"
                 res = _send_once(
                     alert_key=f"trade_summary:{t['position_id']}",
                     alert_type="trade_summary",
-                    title=f"FeedRader — İşlem Kapandı ({t['symbol']} {t['direction']})",
-                    message=(
-                        f"{icon} {t['symbol']} {t['direction']} ({t['volume']} lot)\n"
-                        f"Sonuç: {net_str} | Günlük: {d_str}\n"
-                        f"Bakiye: ${status['current_balance']:,.2f}"
-                    ),
+                    title=f"{icon} {t['symbol']} {t['direction']} {t['volume']} lot · {net_str}",
+                    message=f"Günlük {d_str} · Bakiye ${status['current_balance']:,.2f}",
                     db_path=db_path,
                     settings=settings,
                 )

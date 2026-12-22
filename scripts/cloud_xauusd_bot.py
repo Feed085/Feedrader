@@ -326,29 +326,15 @@ def _fmt_duration(minutes: int | None) -> str:
 
 
 def format_new_signal_text(signal: dict[str, Any], settings: dict[str, Any]) -> str:
-    bal = float(settings["starting_balance"])
-    bal_label = f"${int(bal // 1000)}K" if bal >= 1000 and bal % 1000 == 0 else f"${bal:,.0f}"
-    risk_pct = float(settings["signal_risk_pct"])
     rr = float(settings["signal_rr_ratio"])
     risk_usd = float(signal["risk_usd"])
-    tp_usd = round(risk_usd * rr, 2)
-    pips = round(abs(float(signal["entry"]) - float(signal["sl"])) * 10, 1)
-    source_note = (
-        "Kaynak: Twelve Data (Spot XAU/USD)"
-        if signal.get("source") == "twelvedata"
-        else GC_F_NOTE
-    )
+    src_tag = "Spot" if signal.get("source") == "twelvedata" else "GC=F"
+    trig = signal.get("trigger_label") or ", ".join(signal.get("triggers") or [])
     msg = (
-        f"🔔 XAUUSD (Cloud) Sinyal Adayı (Puan: {signal['score']}/100)\n"
-        f"Yön: {signal['direction']}\n"
-        f"Tetik: {signal.get('trigger_label') or ', '.join(signal.get('triggers') or [])}\n"
-        f"Seans: {signal.get('session') or '-'}\n"
-        f"Giriş: {signal['entry']:.2f}\n"
-        f"SL: {signal['sl']:.2f} ({pips:g} pip / -${risk_usd:,.2f} risk)\n"
-        f"TP: {signal['tp']:.2f} (1:{rr:g} R:R / +${tp_usd:,.2f})\n"
-        f"Önerilen Lot (BEM {bal_label} - %{risk_pct:g} risk): {signal['lot']:.2f} lot\n"
-        f"{source_note}\n"
-        "Not: Bulut gölge takibine alındı. Otomatik işlem açılmaz; karar sana ait."
+        f"🔔 {signal['symbol']} {signal['direction']} · {signal['score']}/100 [{src_tag}]\n"
+        f"Tetik: {trig}\n"
+        f"Giriş {signal['entry']:.2f} | SL {signal['sl']:.2f} | TP {signal['tp']:.2f}\n"
+        f"Lot: {signal['lot']:.2f} (-${risk_usd:,.0f} · 1:{rr:g}R)"
     )
     if signal.get("news_note"):
         msg += f"\n{signal['news_note']}"
@@ -358,21 +344,20 @@ def format_new_signal_text(signal: dict[str, Any], settings: dict[str, Any]) -> 
 def format_resolution_text(sig: dict[str, Any], stats: dict[str, Any]) -> str:
     status = sig["status"]
     if status == "TP_HIT":
-        header = "✅ TUTTU (TP_HIT)"
+        header = "✅ TP_HIT (TUTTU)"
     elif status == "SL_HIT":
-        header = "❌ TUTMADI (SL_HIT)"
+        header = "❌ SL_HIT (TUTMADI)"
     else:
-        header = "⏱️ SÜRESİ DOLDU (EXPIRED)"
+        header = "⏱️ EXPIRED"
 
     pnl_r = float(sig.get("pnl_r") or 0.0)
     pnl_usd = float(sig.get("pnl_usd") or 0.0)
     r_str = f"+{pnl_r:.1f}R" if pnl_r > 0 else f"{pnl_r:.1f}R"
-    usd_str = f"+${pnl_usd:,.2f}" if pnl_usd >= 0 else f"-${abs(pnl_usd):,.2f}"
+    usd_str = f"+${pnl_usd:,.0f}" if pnl_usd >= 0 else f"-${abs(pnl_usd):,.0f}"
     return (
-        f"{header} — Cloud XAUUSD AI\n"
-        f"Sinyal: {sig['symbol']} {sig['direction']} (Giriş: {sig['entry']:.2f} -> Çıkış: {float(sig['close_price']):.2f})\n"
-        f"Sonuç: {r_str} ({usd_str}) | Süre: {_fmt_duration(sig.get('duration_minutes'))}\n"
-        f"Cloud AI Karnesi: {stats['tp_hit']} TP / {stats['sl_hit']} SL (%{stats['win_rate']:.1f} Win Rate)"
+        f"{header} · {sig['direction']} {sig['entry']:.2f} → {float(sig['close_price']):.2f}\n"
+        f"{r_str} ({usd_str}) · {_fmt_duration(sig.get('duration_minutes'))} · "
+        f"Karne: {stats['tp_hit']} TP / {stats['sl_hit']} SL (%{stats['win_rate']:.1f})"
     )
 
 

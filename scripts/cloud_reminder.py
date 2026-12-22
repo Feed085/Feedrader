@@ -9,14 +9,8 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 MESSAGES = {
-    "ny_open": (
-        "⏰ 10 dk sonra New York 08:30 strateji penceresi açılıyor. "
-        "Günlük limitin (-$1,400) ve planın hazır mı?"
-    ),
-    "friday_close": (
-        "⚠️ Cuma kapanış yaklaşıyor! BEM Funding kurallarına göre "
-        "hafta sonuna açık pozisyon bırakma."
-    ),
+    "ny_open": "⏰ NY 08:20 · 10 dk sonra açılış (Limit: -$1,400)",
+    "friday_close": "⚠️ Cuma Kapanış · Açık pozisyon bırakma",
 }
 
 # Map GitHub Actions UTC cron expressions to (reminder_type, expected NY UTC offset hours)

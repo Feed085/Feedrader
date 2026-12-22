@@ -39,7 +39,7 @@ async def _run_reminder_job(reminder_id: int, db_path: Path | str | None = None)
     settings = database.get_settings(db_path=db_path)
     await asyncio.to_thread(
         notifier.dispatch_notification,
-        f"FeedRader — {reminder['name']}",
+        f"⏰ {reminder['name']}",
         reminder["message"],
         reminder["send_telegram"],
         reminder["send_desktop"],

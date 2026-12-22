@@ -165,9 +165,9 @@ def test_cloud_bot_resolves_tp_sl_expired_and_emits_new_signal(tmp_path, monkeyp
     assert len(rows) == 4
 
     # Check Telegram messages
-    assert any("TUTTU (TP_HIT)" in m for m in messages)
-    assert any("TUTMADI (SL_HIT)" in m for m in messages)
-    assert any("GC=F" in m and "spot XAUUSD" in m for m in messages)
+    assert any("TP_HIT (TUTTU)" in m for m in messages)
+    assert any("SL_HIT (TUTMADI)" in m for m in messages)
+    assert any("[GC=F]" in m for m in messages)
 
 
 def test_cloud_bot_skips_weekend():
@@ -214,7 +214,7 @@ def test_cloud_bot_prefers_twelvedata_and_falls_back_to_yfinance(tmp_path, monke
     assert called["yf"] is False
     assert res_td["new_signal"]["symbol"] == "XAU/USD"
     assert res_td["new_signal"]["source"] == "twelvedata"
-    assert any("Twelve Data (Spot XAU/USD)" in m for m in msgs_td)
+    assert any("[Spot]" in m for m in msgs_td)
     assert not any("GC=F" in m for m in msgs_td)
 
     # 2. Fallback: Twelve Data returns None -> falls back to yfinance, includes GC=F note
@@ -229,4 +229,4 @@ def test_cloud_bot_prefers_twelvedata_and_falls_back_to_yfinance(tmp_path, monke
     assert res_yf["source"] == "yfinance"
     assert called["yf"] is True
     assert res_yf["new_signal"]["source"] == "yfinance"
-    assert any("GC=F" in m for m in msgs_yf)
+    assert any("[GC=F]" in m for m in msgs_yf)
