@@ -157,7 +157,9 @@ def evaluate_signal_resolution(
 
     for c in candles:
         c_dt = datetime.fromisoformat(c["time"]).astimezone(timezone.utc)
-        if c_dt < created_dt:
+        # Only inspect candles opened strictly AFTER signal creation (never same/prior candle)
+        # and guard against clock-shifted future timestamps.
+        if c_dt <= created_dt or c_dt > now + timedelta(minutes=1):
             continue
         high = float(c["high"])
         low = float(c["low"])

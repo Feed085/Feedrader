@@ -34,12 +34,37 @@ def is_market_open(now_utc: datetime | None = None) -> bool:
     return True
 
 
+def _compute_broker_offset_seconds(tick_time: int | float | None, now_epoch: float | None = None) -> int:
+    """
+    Estimate MT5 broker server UTC offset in seconds (rounded to nearest 30 minutes).
+    For example, a UTC+3 broker tick at 20:24 when real UTC is 17:24 returns +10800.
+    """
+    if not tick_time:
+        return 0
+    now_ts = now_epoch if now_epoch is not None else datetime.now(timezone.utc).timestamp()
+    raw_diff = float(tick_time) - float(now_ts)
+    # Ignore wildly stale ticks (e.g., weekend closed market > 15h behind)
+    if raw_diff < -15 * 3600 or raw_diff > 15 * 3600:
+        return 0
+    half_hour_steps = round(raw_diff / 1800.0)
+    return int(half_hour_steps * 1800)
+
+
+def _detect_mt5_broker_offset_seconds(symbol: str) -> int:
+    if mt5 is None:
+        return 0
+    tick = mt5.symbol_info_tick(symbol)
+    if tick is None or not getattr(tick, "time", None):
+        return 0
+    return _compute_broker_offset_seconds(int(tick.time))
+
+
 def fetch_mt5_candles(
     symbol: str = "XAUUSD",
     timeframe_label: str = "M5",
     count: int = 120,
 ) -> list[dict[str, Any]] | None:
-    """Fetch OHLC candles from local MT5 terminal as normalized UTC dicts."""
+    """Fetch OHLC candles from local MT5 terminal as true UTC dicts."""
     if mt5 is None:
         return None
     from backend.mt5_sync import _initialize_mt5
@@ -49,13 +74,14 @@ def fetch_mt5_candles(
         return None
     try:
         mt5.symbol_select(symbol, True)
+        broker_offset = _detect_mt5_broker_offset_seconds(symbol)
         tf = _timeframe_constant(timeframe_label)
         rates = mt5.copy_rates_from_pos(symbol, tf, 0, int(count))
         if rates is None or len(rates) == 0:
             return None
         out: list[dict[str, Any]] = []
         for r in rates:
-            dt_utc = datetime.fromtimestamp(int(r["time"]), tz=timezone.utc)
+            dt_utc = datetime.fromtimestamp(int(r["time"]) - broker_offset, tz=timezone.utc)
             out.append(
                 {
                     "time": dt_utc.isoformat(),
@@ -72,7 +98,7 @@ def fetch_mt5_candles(
 
 
 def fetch_mt5_bundle(symbol: str = "XAUUSD") -> dict[str, list[dict[str, Any]]] | None:
-    """Fetch M5, M15, and H1 candles in a single MT5 session."""
+    """Fetch M5, M15, and H1 candles in a single MT5 session with true UTC timestamps."""
     if mt5 is None:
         return None
     from backend.mt5_sync import _initialize_mt5
@@ -82,6 +108,7 @@ def fetch_mt5_bundle(symbol: str = "XAUUSD") -> dict[str, list[dict[str, Any]]] 
         return None
     try:
         mt5.symbol_select(symbol, True)
+        broker_offset = _detect_mt5_broker_offset_seconds(symbol)
         bundle: dict[str, list[dict[str, Any]]] = {}
         for label, cnt in (("M5", 350), ("M15", 160), ("H1", 120)):
             tf = _timeframe_constant(label)
@@ -90,7 +117,7 @@ def fetch_mt5_bundle(symbol: str = "XAUUSD") -> dict[str, list[dict[str, Any]]] 
                 return None
             bundle[label] = [
                 {
-                    "time": datetime.fromtimestamp(int(r["time"]), tz=timezone.utc).isoformat(),
+                    "time": datetime.fromtimestamp(int(r["time"]) - broker_offset, tz=timezone.utc).isoformat(),
                     "open": float(r["open"]),
                     "high": float(r["high"]),
                     "low": float(r["low"]),

@@ -378,3 +378,47 @@ def test_displacement_detection():
     assert with_disp["displacement"] is True
     assert with_disp["direction"] == "BUY"
     assert with_disp["ratio"] >= 1.5
+
+
+def test_broker_utc_offset_and_strict_post_entry_resolution():
+    # Real bug reproduction: broker UTC+3 tick at 20:24 while true UTC is 17:24 -> +10800s offset
+    real_utc = datetime(2026, 12, 22, 17, 24, 25, tzinfo=timezone.utc)
+    broker_tick = datetime(2026, 12, 22, 20, 24, 24, tzinfo=timezone.utc)
+    offset = xauusd_analyzer._compute_broker_offset_seconds(broker_tick.timestamp(), now_epoch=real_utc.timestamp())
+    assert offset == 10800  # +3h
+
+    # A stale 14:25 UTC candle (labeled 17:25 in broker time) must normalize to 14:25 UTC
+    raw_broker_bar = datetime(2026, 12, 22, 17, 25, 0, tzinfo=timezone.utc).timestamp()
+    true_bar_utc = datetime.fromtimestamp(raw_broker_bar - offset, tz=timezone.utc)
+    assert true_bar_utc == datetime(2026, 12, 22, 14, 25, 0, tzinfo=timezone.utc)
+
+    # Signal created at 17:18:38 UTC (BUY @ 3590.97, SL 3588.52, TP 3595.87)
+    created = datetime(2026, 12, 22, 17, 18, 38, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 22, 17, 21, 0, tzinfo=timezone.utc)
+    sig = {
+        "created_at": created.isoformat(),
+        "direction": "BUY",
+        "entry": 3590.97,
+        "sl": 3588.52,
+        "tp": 3595.87,
+        "risk_usd": 500.0,
+    }
+    # Prior bar (14:25), formation bar (17:15), and exact-timestamp bar (17:18:38) hitting TP must ALL be ignored!
+    # Also a future-shifted bar (17:25 > now 17:21) must be ignored!
+    candles_no_real_hit = [
+        {"time": true_bar_utc.isoformat(), "open": 3594.0, "high": 3598.0, "low": 3593.0, "close": 3596.0},
+        {"time": datetime(2026, 12, 22, 17, 15, 0, tzinfo=timezone.utc).isoformat(), "open": 3593.0, "high": 3596.5, "low": 3589.8, "close": 3590.8},
+        {"time": created.isoformat(), "open": 3590.9, "high": 3596.0, "low": 3590.0, "close": 3590.8},
+        {"time": datetime(2026, 12, 22, 17, 25, 0, tzinfo=timezone.utc).isoformat(), "open": 3591.0, "high": 3596.5, "low": 3590.0, "close": 3595.9},
+        {"time": datetime(2026, 12, 22, 17, 20, 0, tzinfo=timezone.utc).isoformat(), "open": 3590.8, "high": 3591.2, "low": 3589.6, "close": 3590.8},
+    ]
+    assert signal_tracker.evaluate_signal_resolution(sig, candles_no_real_hit, now_utc=now) is None
+
+    # Only when a strictly later bar (17:20 <= now 17:25) hits TP does it resolve as TP_HIT
+    candles_real_hit = [
+        {"time": datetime(2026, 12, 22, 17, 20, 0, tzinfo=timezone.utc).isoformat(), "open": 3590.8, "high": 3596.2, "low": 3590.5, "close": 3596.0},
+    ]
+    out = signal_tracker.evaluate_signal_resolution(sig, candles_real_hit, now_utc=datetime(2026, 12, 22, 17, 25, 0, tzinfo=timezone.utc))
+    assert out is not None
+    assert out["status"] == "TP_HIT"
+    assert out["close_price"] == 3595.87
