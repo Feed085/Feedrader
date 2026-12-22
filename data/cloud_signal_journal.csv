@@ -17,3 +17,4 @@ id,created_at,symbol,direction,entry,sl,tp,lot,score,triggers,status,resolved_at
 16,2026-12-22T14:16:00.018378+00:00,XAUUSD (GC=F),SELL,3602.2,3606.47,3593.66,1.17,100,"trend,sweep,fvg,session,atr",SL_HIT,2026-12-22T14:20:00+00:00,3606.47,-1.0,-500.0,3
 17,2026-12-22T14:31:12.967283+00:00,XAUUSD (GC=F),SELL,3607.7,3612.01,3599.08,1.16,85,"trend,fvg,session,atr",SL_HIT,2026-12-22T14:35:00+00:00,3612.01,-1.0,-500.0,3
 18,2026-12-22T16:01:22.913374+00:00,XAUUSD (GC=F),SELL,3622.0,3634.93,3596.14,0.38,80,"trend,sweep,session,atr",PENDING,,,,,
+19,2026-12-22T16:15:53.923033+00:00,XAUUSD (GC=F),BUY,3619.1,3614.81,3627.68,1.16,90,"sweep,fvg,session,atr",PENDING,,,,,
