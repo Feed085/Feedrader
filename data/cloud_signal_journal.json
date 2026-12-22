@@ -480,5 +480,33 @@
     "pnl_r": -1.0,
     "pnl_usd": -500.0,
     "duration_minutes": 3
+  },
+  {
+    "id": 18,
+    "created_at": "2026-12-22T16:01:22.913374+00:00",
+    "symbol": "XAUUSD (GC=F)",
+    "direction": "SELL",
+    "entry": 3622.0,
+    "sl": 3634.93,
+    "tp": 3596.14,
+    "risk_usd": 500.0,
+    "lot": 0.38,
+    "score": 80,
+    "displacement": false,
+    "triggers": [
+      "trend",
+      "sweep",
+      "session",
+      "atr"
+    ],
+    "trigger_label": "M5 Likidite Alımı + H1 BEARISH",
+    "session": "New York",
+    "news_note": null,
+    "status": "PENDING",
+    "resolved_at": null,
+    "close_price": null,
+    "pnl_r": null,
+    "pnl_usd": null,
+    "duration_minutes": null
   }
 ]
