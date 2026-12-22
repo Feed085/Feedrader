@@ -191,12 +191,12 @@
     "trigger_label": "M5 Bearish FVG + H1 BEARISH",
     "session": "London",
     "news_note": null,
-    "status": "PENDING",
-    "resolved_at": null,
-    "close_price": null,
-    "pnl_r": null,
-    "pnl_usd": null,
-    "duration_minutes": null
+    "status": "TP_HIT",
+    "resolved_at": "2026-12-22T12:45:00+00:00",
+    "close_price": 3593.1,
+    "pnl_r": 2.0,
+    "pnl_usd": 1000.0,
+    "duration_minutes": 163
   },
   {
     "id": 8,
@@ -305,11 +305,11 @@
     "trigger_label": "M15 Likidite Alımı + M5 Bearish FVG + H1 BEARISH",
     "session": "Asia",
     "news_note": null,
-    "status": "PENDING",
-    "resolved_at": null,
-    "close_price": null,
-    "pnl_r": null,
-    "pnl_usd": null,
-    "duration_minutes": null
+    "status": "TP_HIT",
+    "resolved_at": "2026-12-22T12:35:00+00:00",
+    "close_price": 3598.82,
+    "pnl_r": 2.0,
+    "pnl_usd": 1000.0,
+    "duration_minutes": 3
   }
 ]
