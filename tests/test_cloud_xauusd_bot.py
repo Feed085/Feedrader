@@ -175,3 +175,58 @@ def test_cloud_bot_skips_weekend():
     res = cloud_xauusd_bot.run_cloud_cycle(now_utc=sat_utc, notify_fn=lambda _: None)
     assert res["ok"] is True
     assert res["skipped"] is True
+
+
+def test_cloud_bot_prefers_twelvedata_and_falls_back_to_yfinance(tmp_path, monkeypatch):
+    t0 = datetime(2026, 12, 22, 13, 30, tzinfo=timezone.utc)
+    m5 = _make_candles([(2642.0, 2644.0, 2641.0, 2643.0), (2643.0, 2645.0, 2642.0, 2644.0)], start=t0, step_min=5)
+    sample_bundle = {"M5": m5, "M15": m5, "H1": m5}
+
+    monkeypatch.setattr(
+        xauusd_analyzer,
+        "analyze_structure",
+        lambda *args, **kwargs: {
+            "symbol": "XAUUSD",
+            "price": 2644.0,
+            "trend_h1": "BULLISH",
+            "trend_m15": "BULLISH",
+            "atr_m5": 2.0,
+            "sweep_m15": {"direction": "BUY", "swept_level": 2640.0, "sweep_extreme": 2639.5},
+            "fvg_touch": {"BUY": {"direction": "BUY", "low": 2642.0, "high": 2644.5}, "SELL": None},
+            "session": {"name": "New York (08:30 Penceresi)", "active": True, "is_ny_830": True},
+        },
+    )
+    monkeypatch.setattr(cloud_xauusd_bot.news_filter, "check_usd_news", lambda **kw: {"news_blackout": False, "same_day_note": None})
+
+    # 1. Primary: Twelve Data succeeds -> source == "twelvedata", no GC=F note
+    called = {"yf": False}
+    monkeypatch.setattr(cloud_xauusd_bot, "fetch_twelvedata_bundle", lambda sym="XAU/USD": sample_bundle)
+    monkeypatch.setattr(cloud_xauusd_bot, "fetch_yfinance_bundle", lambda sym="GC=F": called.__setitem__("yf", True) or sample_bundle)
+
+    msgs_td: list[str] = []
+    res_td = cloud_xauusd_bot.run_cloud_cycle(
+        json_path=tmp_path / "td.json",
+        csv_path=tmp_path / "td.csv",
+        now_utc=t0,
+        notify_fn=msgs_td.append,
+    )
+    assert res_td["source"] == "twelvedata"
+    assert called["yf"] is False
+    assert res_td["new_signal"]["symbol"] == "XAU/USD"
+    assert res_td["new_signal"]["source"] == "twelvedata"
+    assert any("Twelve Data (Spot XAU/USD)" in m for m in msgs_td)
+    assert not any("GC=F" in m for m in msgs_td)
+
+    # 2. Fallback: Twelve Data returns None -> falls back to yfinance, includes GC=F note
+    monkeypatch.setattr(cloud_xauusd_bot, "fetch_twelvedata_bundle", lambda sym="XAU/USD": None)
+    msgs_yf: list[str] = []
+    res_yf = cloud_xauusd_bot.run_cloud_cycle(
+        json_path=tmp_path / "yf.json",
+        csv_path=tmp_path / "yf.csv",
+        now_utc=t0,
+        notify_fn=msgs_yf.append,
+    )
+    assert res_yf["source"] == "yfinance"
+    assert called["yf"] is True
+    assert res_yf["new_signal"]["source"] == "yfinance"
+    assert any("GC=F" in m for m in msgs_yf)

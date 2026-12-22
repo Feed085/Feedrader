@@ -124,7 +124,7 @@ def fetch_yfinance_bundle(symbol: str = "GC=F") -> dict[str, list[dict[str, Any]
 
 
 def fetch_twelvedata_bundle(symbol: str = "XAU/USD") -> dict[str, list[dict[str, Any]]] | None:
-    """Optional free-tier Twelve Data fallback when TWELVE_DATA_API_KEY is configured."""
+    """Primary spot XAU/USD source via Twelve Data when TWELVE_DATA_API_KEY is configured."""
     api_key = os.getenv("TWELVE_DATA_API_KEY", "").strip()
     if not api_key:
         return None
@@ -133,11 +133,14 @@ def fetch_twelvedata_bundle(symbol: str = "XAU/USD") -> dict[str, list[dict[str,
     for label, interval, outputsize in (("M5", "5min", 250), ("M15", "15min", 150), ("H1", "1h", 120)):
         url = (
             f"https://api.twelvedata.com/time_series?symbol={symbol}"
-            f"&interval={interval}&outputsize={outputsize}&apikey={api_key}"
+            f"&interval={interval}&outputsize={outputsize}&timezone=UTC&apikey={api_key}"
         )
         try:
             with urllib.request.urlopen(url, timeout=15) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
+            if data.get("status") == "error":
+                print(f"Twelve Data {interval} API hatasi: {data.get('message', data)}", file=sys.stderr)
+                return None
             values = data.get("values") or []
             if not values:
                 return None
@@ -328,6 +331,11 @@ def format_new_signal_text(signal: dict[str, Any], settings: dict[str, Any]) -> 
     risk_usd = float(signal["risk_usd"])
     tp_usd = round(risk_usd * rr, 2)
     pips = round(abs(float(signal["entry"]) - float(signal["sl"])) * 10, 1)
+    source_note = (
+        "Kaynak: Twelve Data (Spot XAU/USD)"
+        if signal.get("source") == "twelvedata"
+        else GC_F_NOTE
+    )
     msg = (
         f"🔔 XAUUSD (Cloud) Sinyal Adayı (Puan: {signal['score']}/100)\n"
         f"Yön: {signal['direction']}\n"
@@ -337,7 +345,7 @@ def format_new_signal_text(signal: dict[str, Any], settings: dict[str, Any]) -> 
         f"SL: {signal['sl']:.2f} ({pips:g} pip / -${risk_usd:,.2f} risk)\n"
         f"TP: {signal['tp']:.2f} (1:{rr:g} R:R / +${tp_usd:,.2f})\n"
         f"Önerilen Lot (BEM {bal_label} - %{risk_pct:g} risk): {signal['lot']:.2f} lot\n"
-        f"{GC_F_NOTE}\n"
+        f"{source_note}\n"
         "Not: Bulut gölge takibine alındı. Otomatik işlem açılmaz; karar sana ait."
     )
     if signal.get("news_note"):
@@ -383,9 +391,20 @@ def run_cloud_cycle(
     if not force_market_open and not xauusd_analyzer.is_market_open(dt_utc):
         return {"ok": True, "skipped": True, "changed": False, "message": "Piyasa kapali (hafta sonu)."}
 
-    data_bundle = bundle or fetch_yfinance_bundle(cfg["signal_symbol"]) or fetch_twelvedata_bundle("XAU/USD")
+    data_source = "injected"
+    data_bundle = bundle
+    if data_bundle is None:
+        td_bundle = fetch_twelvedata_bundle("XAU/USD")
+        if td_bundle:
+            data_bundle = td_bundle
+            data_source = "twelvedata"
+        else:
+            yf_bundle = fetch_yfinance_bundle(cfg["signal_symbol"])
+            if yf_bundle:
+                data_bundle = yf_bundle
+                data_source = "yfinance"
     if not data_bundle:
-        return {"ok": False, "skipped": False, "changed": False, "message": "Bulut veri kaynagindan mum verisi alinamadi."}
+        return {"ok": False, "skipped": False, "changed": False, "source": None, "message": "Bulut veri kaynagindan mum verisi alinamadi."}
 
     signals = load_journal(json_path)
     changed = False
@@ -434,6 +453,7 @@ def run_cloud_cycle(
             "skipped": True,
             "news_blackout": True,
             "changed": changed,
+            "source": data_source,
             "price": analysis["price"],
             "trend_h1": analysis["trend_h1"],
             "trend_m15": analysis["trend_m15"],
@@ -456,10 +476,12 @@ def run_cloud_cycle(
     new_signal = None
     if candidate:
         next_id = max((int(s["id"]) for s in signals), default=0) + 1
+        sym_label = "XAU/USD" if data_source == "twelvedata" else f"XAUUSD ({cfg['signal_symbol']})"
         new_signal = {
             "id": next_id,
             "created_at": candidate["created_at"],
-            "symbol": f"XAUUSD ({cfg['signal_symbol']})",
+            "symbol": sym_label,
+            "source": data_source,
             "direction": candidate["direction"],
             "entry": candidate["entry"],
             "sl": candidate["sl"],
@@ -490,6 +512,7 @@ def run_cloud_cycle(
         "ok": True,
         "skipped": False,
         "changed": changed,
+        "source": data_source,
         "price": analysis["price"],
         "trend_h1": analysis["trend_h1"],
         "trend_m15": analysis["trend_m15"],
