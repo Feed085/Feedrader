@@ -54,5 +54,33 @@
     "pnl_r": null,
     "pnl_usd": null,
     "duration_minutes": null
+  },
+  {
+    "id": 3,
+    "created_at": "2026-12-22T08:31:06.663081+00:00",
+    "symbol": "XAUUSD (GC=F)",
+    "direction": "SELL",
+    "entry": 3611.5,
+    "sl": 3614.81,
+    "tp": 3604.88,
+    "risk_usd": 500.0,
+    "lot": 1.51,
+    "score": 85,
+    "displacement": false,
+    "triggers": [
+      "trend",
+      "fvg",
+      "session",
+      "atr"
+    ],
+    "trigger_label": "M5 Bearish FVG + H1 BEARISH",
+    "session": "London",
+    "news_note": null,
+    "status": "PENDING",
+    "resolved_at": null,
+    "close_price": null,
+    "pnl_r": null,
+    "pnl_usd": null,
+    "duration_minutes": null
   }
 ]
