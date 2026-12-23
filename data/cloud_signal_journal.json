@@ -1402,12 +1402,12 @@
     "trigger_label": "Asian Low Sweep + M5 Bullish FVG + Displacement",
     "session": "New York (08:30 Penceresi)",
     "news_note": "⚠️ Haber Notu: Bugün 16:30 Core PCE Price Index m/m, 16:30 Final GDP q/q (USD High)",
-    "status": "PENDING",
-    "resolved_at": null,
-    "close_price": null,
-    "pnl_r": null,
-    "pnl_usd": null,
-    "duration_minutes": null
+    "status": "SL_HIT",
+    "resolved_at": "2026-12-23T15:05:00+00:00",
+    "close_price": 3575.49,
+    "pnl_r": -1.0,
+    "pnl_usd": -500.0,
+    "duration_minutes": 19
   },
   {
     "id": 50,
