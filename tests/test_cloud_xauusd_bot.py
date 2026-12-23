@@ -209,7 +209,11 @@ def test_cloud_bot_prefers_twelvedata_and_falls_back_to_yfinance(tmp_path, monke
             "session": {"name": "New York (08:30 Penceresi)", "active": True, "is_ny_830": True},
         },
     )
-    monkeypatch.setattr(cloud_xauusd_bot.news_filter, "check_usd_news", lambda **kw: {"news_blackout": False, "same_day_note": None})
+    monkeypatch.setattr(
+        cloud_xauusd_bot.news_calendar,
+        "check_news_calendar",
+        lambda **kw: {"news_status": "ok", "news_window_blocked": False, "news_blackout": False, "news_context": None, "same_day_note": None},
+    )
 
     # 1. Primary: Twelve Data succeeds -> source == "twelvedata", no GC=F note
     called = {"yf": False}
@@ -281,7 +285,11 @@ def test_cloud_bot_blocks_second_buy_when_pending_buy_exists(tmp_path, monkeypat
     )
     m5 = _make_candles([(3609.0, 3611.0, 3608.0, 3610.0)], start=later, step_min=5)
     bundle = {"M5": m5, "M15": m5, "H1": m5}
-    monkeypatch.setattr(cloud_xauusd_bot.news_filter, "check_usd_news", lambda **kw: {"news_blackout": False, "same_day_note": None})
+    monkeypatch.setattr(
+        cloud_xauusd_bot.news_calendar,
+        "check_news_calendar",
+        lambda **kw: {"news_status": "ok", "news_window_blocked": False, "news_blackout": False, "news_context": None, "same_day_note": None},
+    )
 
     # Attempt another BUY far away (3610 vs 3585) after 2h -> MUST be blocked
     monkeypatch.setattr(
@@ -336,7 +344,11 @@ def test_cloud_bot_logs_block_reasons_for_missing_sweep_disp_mss_and_counter_tre
     t0 = datetime(2026, 12, 23, 14, 0, tzinfo=timezone.utc)
     m5 = _make_candles([(3600.0, 3602.0, 3599.0, 3601.0)], start=t0, step_min=5)
     bundle = {"M5": m5, "M15": m5, "H1": m5}
-    monkeypatch.setattr(cloud_xauusd_bot.news_filter, "check_usd_news", lambda **kw: {"news_blackout": False, "same_day_note": None})
+    monkeypatch.setattr(
+        cloud_xauusd_bot.news_calendar,
+        "check_news_calendar",
+        lambda **kw: {"news_status": "ok", "news_window_blocked": False, "news_blackout": False, "news_context": None, "same_day_note": None},
+    )
 
     # 1. No Sweep -> BLOCKED_NO_SWEEP
     monkeypatch.setattr(

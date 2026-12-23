@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from backend import database, news_filter, notifier, signal_engine, xauusd_analyzer
+from backend import database, news_calendar, notifier, signal_engine, xauusd_analyzer
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_JOURNAL_PATH = BASE_DIR / "data" / "ai_signal_journal.csv"
@@ -27,6 +27,7 @@ JOURNAL_FIELDS = [
     "sweep_type",
     "displacement_ratio",
     "mss_confirmed",
+    "news_context",
     "status",
     "resolved_at",
     "close_price",
@@ -70,6 +71,7 @@ def export_journal_csv(db_path: Path | str | None = None, journal_path: Path | N
                     "sweep_type": s.get("sweep_type") or "",
                     "displacement_ratio": s.get("displacement_ratio") if s.get("displacement_ratio") is not None else "",
                     "mss_confirmed": "" if s.get("mss_confirmed") is None else ("true" if s.get("mss_confirmed") else "false"),
+                    "news_context": s.get("news_context") or "",
                     "status": s["status"],
                     "resolved_at": s.get("resolved_at") or "",
                     "close_price": s.get("close_price") if s.get("close_price") is not None else "",
@@ -101,9 +103,12 @@ def format_new_signal_message(signal: dict[str, Any], settings: dict[str, Any]) 
     struct_line = signal_engine.format_structure_line(signal)
     if struct_line:
         lines.append(struct_line)
+    news_line = signal_engine.format_news_context_line(signal)
+    if news_line:
+        lines.append(news_line)
     lines.append(f"Giriş {signal['entry']:.2f} | SL {signal['sl']:.2f} | TP {signal['tp']:.2f}")
     lines.append(f"Lot: {signal['lot']:.2f} (-${risk_usd:,.0f} · 1:{rr:g}R)")
-    if signal.get("news_note"):
+    if not news_line and signal.get("news_note"):
         lines.append(signal["news_note"])
     body = "\n".join(lines)
     return title, body
@@ -346,15 +351,20 @@ def run_signal_cycle(
 
     resolved = resolve_pending_signals(bundle["M5"], db_path=db_path, notify=True, now_utc=dt_utc)
 
-    news_status = news_filter.check_usd_news(
+    news_status = news_calendar.check_news_calendar(
         now_utc=dt_utc,
-        window_minutes=30,
+        window_minutes=15,
         tz_name=settings.get("timezone", "Europe/Istanbul"),
     )
     saved_signal = None
     blackout_msg = None
     block_reason = None
-    if news_status.get("news_blackout"):
+    if news_status.get("news_window_blocked"):
+        ev = news_status.get("blocking_event") or {}
+        block_reason = "BLOCKED_NEWS_WINDOW"
+        blackout_msg = f"BLOCKED_NEWS_WINDOW: {ev.get('title', 'USD High')}"
+        print(blackout_msg)
+    elif news_status.get("news_blackout"):
         ev = news_status.get("blocking_event") or {}
         blackout_msg = f"Skipped due to High-Impact USD News: {ev.get('title', 'USD High')}"
         block_reason = "BLOCKED_NEWS"
@@ -416,7 +426,9 @@ def run_signal_cycle(
         "ok": True,
         "connected": True,
         "symbol": symbol,
-        "news_blackout": bool(news_status.get("news_blackout")),
+        "news_blackout": bool(news_status.get("news_window_blocked") or news_status.get("news_blackout")),
+        "news_status": news_status.get("news_status", "unavailable"),
+        "news_context": news_status.get("news_context"),
         "block_reason": block_reason,
         "analysis": analysis_summary,
         "resolved": resolved,

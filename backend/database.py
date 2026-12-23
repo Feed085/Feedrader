@@ -204,6 +204,7 @@ def init_db(db_path: Path | str | None = None) -> None:
                 sweep_type TEXT,
                 displacement_ratio REAL,
                 mss_confirmed INTEGER,
+                news_context TEXT,
                 status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING', 'TP_HIT', 'SL_HIT', 'EXPIRED')),
                 resolved_at TEXT,
                 close_price REAL,
@@ -228,6 +229,7 @@ def init_db(db_path: Path | str | None = None) -> None:
             ("sweep_type", "TEXT"),
             ("displacement_ratio", "REAL"),
             ("mss_confirmed", "INTEGER"),
+            ("news_context", "TEXT"),
         ):
             if col_name not in existing_cols:
                 conn.execute(f"ALTER TABLE ai_signals ADD COLUMN {col_name} {col_type}")
@@ -785,8 +787,9 @@ def create_ai_signal(signal: dict[str, Any], db_path: Path | str | None = None) 
                 created_at, symbol, direction, entry, sl, tp, risk_usd, lot,
                 score, triggers, trigger_label, session,
                 sweep_level, sweep_type, displacement_ratio, mss_confirmed,
+                news_context,
                 status, notes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
             """,
             (
                 created_at,
@@ -805,6 +808,7 @@ def create_ai_signal(signal: dict[str, Any], db_path: Path | str | None = None) 
                 signal.get("sweep_type"),
                 float(disp_ratio) if disp_ratio is not None else None,
                 None if mss_confirmed is None else int(bool(mss_confirmed)),
+                signal.get("news_context"),
                 signal.get("notes", ""),
             ),
         )

@@ -15,7 +15,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from backend import news_filter, signal_engine, xauusd_analyzer
+from backend import news_calendar, signal_engine, xauusd_analyzer
 
 DEFAULT_JSON_PATH = BASE_DIR / "data" / "cloud_signal_journal.json"
 DEFAULT_CSV_PATH = BASE_DIR / "data" / "cloud_signal_journal.csv"
@@ -35,6 +35,7 @@ JOURNAL_FIELDS = [
     "sweep_type",
     "displacement_ratio",
     "mss_confirmed",
+    "news_context",
     "status",
     "resolved_at",
     "close_price",
@@ -208,6 +209,7 @@ def save_journal(
                     "sweep_type": s.get("sweep_type") or "",
                     "displacement_ratio": s.get("displacement_ratio") if s.get("displacement_ratio") is not None else "",
                     "mss_confirmed": "" if s.get("mss_confirmed") is None else ("true" if s.get("mss_confirmed") else "false"),
+                    "news_context": s.get("news_context") or "",
                     "status": s["status"],
                     "resolved_at": s.get("resolved_at") or "",
                     "close_price": s.get("close_price") if s.get("close_price") is not None else "",
@@ -345,9 +347,12 @@ def format_new_signal_text(signal: dict[str, Any], settings: dict[str, Any]) -> 
     struct_line = signal_engine.format_structure_line(signal)
     if struct_line:
         lines.append(struct_line)
+    news_line = signal_engine.format_news_context_line(signal)
+    if news_line:
+        lines.append(news_line)
     lines.append(f"Giriş {signal['entry']:.2f} | SL {signal['sl']:.2f} | TP {signal['tp']:.2f}")
     lines.append(f"Lot: {signal['lot']:.2f} (-${risk_usd:,.0f} · 1:{rr:g}R)")
-    if signal.get("news_note"):
+    if not news_line and signal.get("news_note"):
         lines.append(signal["news_note"])
     return "\n".join(lines)
 
@@ -427,10 +432,10 @@ def run_cloud_cycle(
         stats = compute_stats(signals)
         send_fn(format_resolution_text(sig, stats))
 
-    # 2. Check High-Impact USD news blackout (±30 min)
-    news_status = news_filter.check_usd_news(
+    # 2. Check High-Impact USD news window (±15 min)
+    news_status = news_calendar.check_news_calendar(
         now_utc=dt_utc,
-        window_minutes=30,
+        window_minutes=15,
         tz_name=os.getenv("DEFAULT_TIMEZONE", "Europe/Istanbul"),
     )
     analysis = xauusd_analyzer.analyze_structure(
@@ -440,9 +445,14 @@ def run_cloud_cycle(
         symbol="XAUUSD",
         now_utc=dt_utc,
     )
-    if news_status.get("news_blackout"):
+    if news_status.get("news_window_blocked") or news_status.get("news_blackout"):
         ev = news_status.get("blocking_event") or {}
-        skip_msg = f"Skipped due to High-Impact USD News: {ev.get('title', 'USD High')}"
+        if news_status.get("news_window_blocked"):
+            block_reason = "BLOCKED_NEWS_WINDOW"
+            skip_msg = f"BLOCKED_NEWS_WINDOW: {ev.get('title', 'USD High')}"
+        else:
+            block_reason = "BLOCKED_NEWS"
+            skip_msg = f"Skipped due to High-Impact USD News: {ev.get('title', 'USD High')}"
         print(skip_msg)
         if changed:
             save_journal(signals, json_path=json_path, csv_path=csv_path)
@@ -450,9 +460,13 @@ def run_cloud_cycle(
             "ok": True,
             "skipped": True,
             "news_blackout": True,
+            "news_status": news_status.get("news_status", "unavailable"),
+            "news_context": news_status.get("news_context"),
+            "block_reason": block_reason,
             "changed": changed,
             "source": data_source,
             "price": analysis["price"],
+            "trend_h4": analysis.get("trend_h4"),
             "trend_h1": analysis["trend_h1"],
             "trend_m15": analysis["trend_m15"],
             "session": analysis["session"]["name"],
@@ -500,6 +514,7 @@ def run_cloud_cycle(
             "trigger_label": candidate["trigger_label"],
             "session": candidate["session"],
             "news_note": candidate.get("news_note"),
+            "news_context": candidate.get("news_context"),
             "status": "PENDING",
             "resolved_at": None,
             "close_price": None,
@@ -521,6 +536,8 @@ def run_cloud_cycle(
         "skipped": False,
         "changed": changed,
         "source": data_source,
+        "news_status": news_status.get("news_status", "unavailable"),
+        "news_context": news_status.get("news_context"),
         "block_reason": block_reason,
         "price": analysis["price"],
         "trend_h4": analysis.get("trend_h4"),

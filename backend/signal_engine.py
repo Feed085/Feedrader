@@ -120,6 +120,16 @@ def format_structure_line(signal: dict[str, Any]) -> str | None:
     return f"📐 Yapı: {' + '.join(parts)}" if parts else None
 
 
+def format_news_context_line(signal: dict[str, Any]) -> str | None:
+    """Format concise single-line Telegram news context under the structure line."""
+    ctx = str(signal.get("news_context") or "").strip()
+    if not ctx:
+        return None
+    if "önce" in ctx.lower():
+        return f"📰 Haber: {ctx}"
+    return f"📰 Yaklaşan: {ctx}"
+
+
 def _score_direction(
     direction: str,
     analysis: dict[str, Any],
@@ -292,8 +302,11 @@ def evaluate_signal_candidate(
 
     Returns (candidate, None) when approved, or (None, block_reason) when blocked.
     """
-    if news_status and news_status.get("news_blackout"):
-        return None, "BLOCKED_NEWS"
+    if news_status:
+        if news_status.get("news_window_blocked"):
+            return None, "BLOCKED_NEWS_WINDOW"
+        if news_status.get("news_blackout"):
+            return None, "BLOCKED_NEWS"
 
     w = {**DEFAULT_WEIGHTS, **(weights or {})}
     min_score = int(settings.get("signal_min_score", 80))
@@ -395,6 +408,7 @@ def evaluate_signal_candidate(
         "trigger_label": trigger_label,
         "session": (analysis.get("session") or {}).get("name", "Asia"),
         "news_note": (news_status or {}).get("same_day_note"),
+        "news_context": (news_status or {}).get("news_context"),
     }
 
     if recent_signals and has_pending_same_direction(candidate, recent_signals):
