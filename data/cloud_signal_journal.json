@@ -1432,12 +1432,12 @@
     "trigger_label": "M5 Likidite Alımı + M5 Bearish FVG + Displacement + M15 BEARISH",
     "session": "New York",
     "news_note": "⚠️ Haber Notu: Bugün 16:30 Core PCE Price Index m/m, 16:30 Final GDP q/q (USD High)",
-    "status": "PENDING",
-    "resolved_at": null,
-    "close_price": null,
-    "pnl_r": null,
-    "pnl_usd": null,
-    "duration_minutes": null
+    "status": "SL_HIT",
+    "resolved_at": "2026-12-23T17:00:00+00:00",
+    "close_price": 3594.98,
+    "pnl_r": -1.0,
+    "pnl_usd": -500.0,
+    "duration_minutes": 118
   },
   {
     "id": 51,
