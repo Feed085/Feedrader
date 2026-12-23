@@ -1438,5 +1438,34 @@
     "pnl_r": null,
     "pnl_usd": null,
     "duration_minutes": null
+  },
+  {
+    "id": 51,
+    "created_at": "2026-12-23T15:45:59.259401+00:00",
+    "symbol": "XAU/USD",
+    "source": "twelvedata",
+    "direction": "BUY",
+    "entry": 3583.32,
+    "sl": 3575.58,
+    "tp": 3598.8,
+    "risk_usd": 500.0,
+    "lot": 0.64,
+    "score": 90,
+    "displacement": false,
+    "triggers": [
+      "sweep",
+      "fvg",
+      "session",
+      "atr"
+    ],
+    "trigger_label": "Asian Low Sweep + M5 Bullish FVG",
+    "session": "New York",
+    "news_note": "⚠️ Haber Notu: Bugün 16:30 Core PCE Price Index m/m, 16:30 Final GDP q/q (USD High)",
+    "status": "PENDING",
+    "resolved_at": null,
+    "close_price": null,
+    "pnl_r": null,
+    "pnl_usd": null,
+    "duration_minutes": null
   }
 ]
