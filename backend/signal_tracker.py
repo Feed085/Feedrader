@@ -23,6 +23,10 @@ JOURNAL_FIELDS = [
     "lot",
     "score",
     "triggers",
+    "sweep_level",
+    "sweep_type",
+    "displacement_ratio",
+    "mss_confirmed",
     "status",
     "resolved_at",
     "close_price",
@@ -62,6 +66,10 @@ def export_journal_csv(db_path: Path | str | None = None, journal_path: Path | N
                     "lot": s["lot"],
                     "score": s["score"],
                     "triggers": ",".join(s.get("triggers") or []),
+                    "sweep_level": s.get("sweep_level") if s.get("sweep_level") is not None else "",
+                    "sweep_type": s.get("sweep_type") or "",
+                    "displacement_ratio": s.get("displacement_ratio") if s.get("displacement_ratio") is not None else "",
+                    "mss_confirmed": "" if s.get("mss_confirmed") is None else ("true" if s.get("mss_confirmed") else "false"),
                     "status": s["status"],
                     "resolved_at": s.get("resolved_at") or "",
                     "close_price": s.get("close_price") if s.get("close_price") is not None else "",
@@ -87,13 +95,17 @@ def format_new_signal_message(signal: dict[str, Any], settings: dict[str, Any]) 
     trig = signal.get("trigger_label") or ", ".join(signal.get("triggers") or [])
 
     title = f"🔔 {signal['symbol']} {signal['direction']} · {signal['score']}/100 [MT5]"
-    body = (
-        f"Tetik: {trig}\n"
-        f"Giriş {signal['entry']:.2f} | SL {signal['sl']:.2f} | TP {signal['tp']:.2f}\n"
-        f"Lot: {signal['lot']:.2f} (-${risk_usd:,.0f} · 1:{rr:g}R)"
-    )
+    lines = [
+        f"Tetik: {trig}",
+    ]
+    struct_line = signal_engine.format_structure_line(signal)
+    if struct_line:
+        lines.append(struct_line)
+    lines.append(f"Giriş {signal['entry']:.2f} | SL {signal['sl']:.2f} | TP {signal['tp']:.2f}")
+    lines.append(f"Lot: {signal['lot']:.2f} (-${risk_usd:,.0f} · 1:{rr:g}R)")
     if signal.get("news_note"):
-        body += f"\n{signal['news_note']}"
+        lines.append(signal["news_note"])
+    body = "\n".join(lines)
     return title, body
 
 
@@ -341,9 +353,11 @@ def run_signal_cycle(
     )
     saved_signal = None
     blackout_msg = None
+    block_reason = None
     if news_status.get("news_blackout"):
         ev = news_status.get("blocking_event") or {}
         blackout_msg = f"Skipped due to High-Impact USD News: {ev.get('title', 'USD High')}"
+        block_reason = "BLOCKED_NEWS"
         print(blackout_msg)
     else:
         analysis = xauusd_analyzer.analyze_structure(
@@ -353,7 +367,7 @@ def run_signal_cycle(
         pending = database.list_pending_ai_signals(db_path=db_path)
         known_ids = {s["id"] for s in recent}
         guard_signals = recent + [s for s in pending if s["id"] not in known_ids]
-        candidate = signal_engine.build_signal_candidate(
+        candidate, block_reason = signal_engine.evaluate_signal_candidate(
             analysis,
             settings,
             recent_signals=guard_signals,
@@ -373,18 +387,22 @@ def run_signal_cycle(
                 send_desktop=True,
                 settings=settings,
             )
+        elif block_reason:
+            print(f"[MT5 AI] {block_reason} ({symbol} @ {analysis['price']})")
 
     if blackout_msg:
         msg = blackout_msg
         analysis_summary = None
     else:
-        msg = (
-            f"Yeni sinyal bulundu ({saved_signal['direction']} {saved_signal['score']}/100)."
-            if saved_signal
-            else f"Tarama tamamlandı ({symbol} @ {analysis['price']}). Eşik üzeri setup yok."
-        )
+        if saved_signal:
+            msg = f"Yeni sinyal bulundu ({saved_signal['direction']} {saved_signal['score']}/100)."
+        elif block_reason:
+            msg = f"Tarama tamamlandı ({symbol} @ {analysis['price']}). Filtre: {block_reason}."
+        else:
+            msg = f"Tarama tamamlandı ({symbol} @ {analysis['price']}). Eşik üzeri setup yok."
         analysis_summary = {
             "price": analysis["price"],
+            "trend_h4": analysis.get("trend_h4"),
             "trend_h1": analysis["trend_h1"],
             "trend_m15": analysis["trend_m15"],
             "atr_m5": analysis["atr_m5"],
@@ -399,6 +417,7 @@ def run_signal_cycle(
         "connected": True,
         "symbol": symbol,
         "news_blackout": bool(news_status.get("news_blackout")),
+        "block_reason": block_reason,
         "analysis": analysis_summary,
         "resolved": resolved,
         "new_signal": saved_signal,

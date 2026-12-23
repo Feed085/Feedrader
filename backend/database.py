@@ -200,6 +200,10 @@ def init_db(db_path: Path | str | None = None) -> None:
                 triggers TEXT NOT NULL DEFAULT '[]',
                 trigger_label TEXT NOT NULL DEFAULT '',
                 session TEXT NOT NULL DEFAULT '',
+                sweep_level REAL,
+                sweep_type TEXT,
+                displacement_ratio REAL,
+                mss_confirmed INTEGER,
                 status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING', 'TP_HIT', 'SL_HIT', 'EXPIRED')),
                 resolved_at TEXT,
                 close_price REAL,
@@ -213,6 +217,20 @@ def init_db(db_path: Path | str | None = None) -> None:
             CREATE INDEX IF NOT EXISTS idx_ai_signals_created_at ON ai_signals(created_at);
             """
         )
+
+        # Backward-compatible schema migration for existing ai_signals tables
+        existing_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(ai_signals)").fetchall()
+        }
+        for col_name, col_type in (
+            ("sweep_level", "REAL"),
+            ("sweep_type", "TEXT"),
+            ("displacement_ratio", "REAL"),
+            ("mss_confirmed", "INTEGER"),
+        ):
+            if col_name not in existing_cols:
+                conn.execute(f"ALTER TABLE ai_signals ADD COLUMN {col_name} {col_type}")
 
         # Seed default settings if absent
         for k, v in DEFAULT_SETTINGS.items():
@@ -749,19 +767,26 @@ def _deserialize_signal(row: sqlite3.Row) -> dict[str, Any]:
         d["triggers"] = json.loads(d.get("triggers") or "[]")
     except json.JSONDecodeError:
         d["triggers"] = []
+    mss_val = d.get("mss_confirmed")
+    d["mss_confirmed"] = None if mss_val is None else bool(mss_val)
     return d
 
 
 def create_ai_signal(signal: dict[str, Any], db_path: Path | str | None = None) -> dict[str, Any]:
     """Insert a new PENDING AI signal into ai_signals."""
     created_at = signal.get("created_at") or utc_now_iso()
+    sweep_level = signal.get("sweep_level")
+    disp_ratio = signal.get("displacement_ratio")
+    mss_confirmed = signal.get("mss_confirmed")
     with get_connection(db_path) as conn:
         cur = conn.execute(
             """
             INSERT INTO ai_signals (
                 created_at, symbol, direction, entry, sl, tp, risk_usd, lot,
-                score, triggers, trigger_label, session, status, notes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
+                score, triggers, trigger_label, session,
+                sweep_level, sweep_type, displacement_ratio, mss_confirmed,
+                status, notes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)
             """,
             (
                 created_at,
@@ -776,6 +801,10 @@ def create_ai_signal(signal: dict[str, Any], db_path: Path | str | None = None) 
                 json.dumps(signal.get("triggers", []), ensure_ascii=False),
                 signal.get("trigger_label", ""),
                 signal.get("session", ""),
+                float(sweep_level) if sweep_level is not None else None,
+                signal.get("sweep_type"),
+                float(disp_ratio) if disp_ratio is not None else None,
+                None if mss_confirmed is None else int(bool(mss_confirmed)),
                 signal.get("notes", ""),
             ),
         )

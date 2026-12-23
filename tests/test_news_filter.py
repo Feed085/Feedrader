@@ -88,8 +88,10 @@ def test_same_day_news_note_outside_blackout_window():
         "trend_h1": "BULLISH",
         "trend_m15": "BULLISH",
         "atr_m5": 2.0,
-        "sweep_m15": {"direction": "BUY", "swept_level": 2639.0, "sweep_extreme": 2638.5},
+        "sweep_m15": {"direction": "BUY", "swept_level": 2639.0, "sweep_level": 2639.0, "sweep_type": "M15_SWING_LOW", "sweep_extreme": 2638.5},
         "fvg_touch": {"BUY": {"direction": "BUY", "low": 2640.5, "high": 2643.0}, "SELL": None},
+        "displacement_by_dir": {"BUY": {"displacement": True, "direction": "BUY", "ratio": 1.8}, "SELL": {"displacement": False, "ratio": 0.6}},
+        "mss_by_dir": {"BUY": {"mss_confirmed": True, "timeframe": "M5", "level": 2641.5}, "SELL": {"mss_confirmed": False}},
         "session": {"name": "London", "active": True},
     }
     cand = signal_engine.build_signal_candidate(analysis, {"signal_min_score": 80}, news_status=res)

@@ -115,9 +115,11 @@ def test_cloud_bot_resolves_tp_sl_expired_and_emits_new_signal(tmp_path, monkeyp
             "trend_h1": "BULLISH",
             "trend_m15": "BULLISH",
             "atr_m5": 2.0,
-            "sweep_m15": {"direction": "BUY", "swept_level": 2650.0, "sweep_extreme": 2649.5},
+            "sweep_m15": {"direction": "BUY", "swept_level": 2650.0, "sweep_level": 2650.0, "sweep_type": "M15_SWING_LOW", "sweep_extreme": 2649.5},
             "sweep_m5": None,
             "fvg_touch": {"BUY": {"direction": "BUY", "low": 2653.0, "high": 2656.0}, "SELL": None},
+            "displacement_by_dir": {"BUY": {"displacement": True, "direction": "BUY", "ratio": 1.8}, "SELL": {"displacement": False, "ratio": 0.4}},
+            "mss_by_dir": {"BUY": {"mss_confirmed": True, "timeframe": "M5", "level": 2652.0}, "SELL": {"mss_confirmed": False}},
             "last_swing_low": 2649.5,
             "last_swing_high": 2660.0,
             "session": {"name": "New York (08:30 Penceresi)", "active": True, "is_ny_830": True},
@@ -168,6 +170,15 @@ def test_cloud_bot_resolves_tp_sl_expired_and_emits_new_signal(tmp_path, monkeyp
     assert any("TP_HIT (TUTTU)" in m for m in messages)
     assert any("SL_HIT (TUTMADI)" in m for m in messages)
     assert any("[GC=F]" in m for m in messages)
+    assert any("📐 Yapı: Sweep 2650.0 + Disp 1.8x + MSS✓" in m for m in messages)
+    assert by_id[4]["sweep_level"] == 2650.0
+    assert by_id[4]["sweep_type"] == "M15_SWING_LOW"
+    assert by_id[4]["displacement_ratio"] == 1.8
+    assert by_id[4]["mss_confirmed"] is True
+    assert by_id[1].get("sweep_level") is None
+    assert rows[0]["sweep_level"] == ""
+    assert rows[3]["sweep_level"] == "2650.0"
+    assert rows[3]["mss_confirmed"] == "true"
 
 
 def test_cloud_bot_skips_weekend():
@@ -191,8 +202,10 @@ def test_cloud_bot_prefers_twelvedata_and_falls_back_to_yfinance(tmp_path, monke
             "trend_h1": "BULLISH",
             "trend_m15": "BULLISH",
             "atr_m5": 2.0,
-            "sweep_m15": {"direction": "BUY", "swept_level": 2640.0, "sweep_extreme": 2639.5},
+            "sweep_m15": {"direction": "BUY", "swept_level": 2640.0, "sweep_level": 2640.0, "sweep_type": "M15_SWING_LOW", "sweep_extreme": 2639.5},
             "fvg_touch": {"BUY": {"direction": "BUY", "low": 2642.0, "high": 2644.5}, "SELL": None},
+            "displacement_by_dir": {"BUY": {"displacement": True, "direction": "BUY", "ratio": 1.9}, "SELL": {"displacement": False, "ratio": 0.4}},
+            "mss_by_dir": {"BUY": {"mss_confirmed": True, "timeframe": "M5", "level": 2642.5}, "SELL": {"mss_confirmed": False}},
             "session": {"name": "New York (08:30 Penceresi)", "active": True, "is_ny_830": True},
         },
     )
@@ -280,8 +293,10 @@ def test_cloud_bot_blocks_second_buy_when_pending_buy_exists(tmp_path, monkeypat
             "trend_h1": "BULLISH",
             "trend_m15": "BULLISH",
             "atr_m5": 2.0,
-            "sweep_m15": {"direction": "BUY", "swept_level": 3606.0, "sweep_extreme": 3605.5},
+            "sweep_m15": {"direction": "BUY", "swept_level": 3606.0, "sweep_level": 3606.0, "sweep_type": "M15_SWING_LOW", "sweep_extreme": 3605.5},
             "fvg_touch": {"BUY": {"direction": "BUY", "low": 3608.0, "high": 3611.0}, "SELL": None},
+            "displacement_by_dir": {"BUY": {"displacement": True, "direction": "BUY", "ratio": 1.8}, "SELL": {"displacement": False, "ratio": 0.4}},
+            "mss_by_dir": {"BUY": {"mss_confirmed": True, "timeframe": "M5", "level": 3609.0}, "SELL": {"mss_confirmed": False}},
             "session": {"name": "London", "active": True},
         },
     )
@@ -290,6 +305,7 @@ def test_cloud_bot_blocks_second_buy_when_pending_buy_exists(tmp_path, monkeypat
         bundle=bundle, json_path=json_path, csv_path=csv_path, now_utc=later, notify_fn=msgs.append
     )
     assert res_buy["new_signal"] is None
+    assert res_buy["block_reason"] == "BLOCKED_PENDING_SAME_DIR"
     assert msgs == []
 
     # Opposite SELL while BUY is PENDING -> ALLOWED
@@ -302,8 +318,10 @@ def test_cloud_bot_blocks_second_buy_when_pending_buy_exists(tmp_path, monkeypat
             "trend_h1": "BEARISH",
             "trend_m15": "BEARISH",
             "atr_m5": 2.0,
-            "sweep_m15": {"direction": "SELL", "swept_level": 3614.0, "sweep_extreme": 3614.5},
+            "sweep_m15": {"direction": "SELL", "swept_level": 3614.0, "sweep_level": 3614.0, "sweep_type": "M15_SWING_HIGH", "sweep_extreme": 3614.5},
             "fvg_touch": {"BUY": None, "SELL": {"direction": "SELL", "low": 3609.0, "high": 3612.0}},
+            "displacement_by_dir": {"BUY": {"displacement": False, "ratio": 0.4}, "SELL": {"displacement": True, "direction": "SELL", "ratio": 2.0}},
+            "mss_by_dir": {"BUY": {"mss_confirmed": False}, "SELL": {"mss_confirmed": True, "timeframe": "M5", "level": 3611.0}},
             "session": {"name": "London", "active": True},
         },
     )
@@ -312,3 +330,87 @@ def test_cloud_bot_blocks_second_buy_when_pending_buy_exists(tmp_path, monkeypat
     )
     assert res_sell["new_signal"] is not None
     assert res_sell["new_signal"]["direction"] == "SELL"
+
+
+def test_cloud_bot_logs_block_reasons_for_missing_sweep_disp_mss_and_counter_trend(tmp_path, monkeypatch):
+    t0 = datetime(2026, 12, 23, 14, 0, tzinfo=timezone.utc)
+    m5 = _make_candles([(3600.0, 3602.0, 3599.0, 3601.0)], start=t0, step_min=5)
+    bundle = {"M5": m5, "M15": m5, "H1": m5}
+    monkeypatch.setattr(cloud_xauusd_bot.news_filter, "check_usd_news", lambda **kw: {"news_blackout": False, "same_day_note": None})
+
+    # 1. No Sweep -> BLOCKED_NO_SWEEP
+    monkeypatch.setattr(
+        xauusd_analyzer,
+        "analyze_structure",
+        lambda *args, **kwargs: {
+            "symbol": "XAUUSD",
+            "price": 3601.0,
+            "trend_h4": "BULLISH",
+            "trend_h1": "BULLISH",
+            "trend_m15": "BULLISH",
+            "atr_m5": 2.0,
+            "fvg_touch": {"BUY": {"direction": "BUY", "low": 3599.5, "high": 3601.5}, "SELL": None},
+            "displacement_by_dir": {"BUY": {"displacement": True, "direction": "BUY", "ratio": 2.0}, "SELL": {"displacement": False, "ratio": 0.4}},
+            "mss_by_dir": {"BUY": {"mss_confirmed": True, "timeframe": "M5", "level": 3600.5}, "SELL": {"mss_confirmed": False}},
+            "session": {"name": "New York", "active": True},
+        },
+    )
+    r1 = cloud_xauusd_bot.run_cloud_cycle(
+        bundle=bundle, json_path=tmp_path / "b1.json", csv_path=tmp_path / "b1.csv", now_utc=t0, notify_fn=lambda _: None
+    )
+    assert r1["new_signal"] is None
+    assert r1["block_reason"] == "BLOCKED_NO_SWEEP"
+
+    # 2. Sweep present, H1 aligned, no Disp/MSS -> BLOCKED_NO_DISPLACEMENT_MSS
+    monkeypatch.setattr(
+        xauusd_analyzer,
+        "analyze_structure",
+        lambda *args, **kwargs: {
+            "symbol": "XAUUSD",
+            "price": 3601.0,
+            "trend_h4": "BULLISH",
+            "trend_h1": "BULLISH",
+            "trend_m15": "BULLISH",
+            "atr_m5": 2.0,
+            "sweeps_by_dir": {
+                "BUY": {"direction": "BUY", "sweep_level": 3598.2, "sweep_type": "ASIAN_LOW", "sweep_extreme": 3597.0, "label": "Asian Low Sweep", "is_key_level": True},
+                "SELL": None,
+            },
+            "fvg_touch": {"BUY": {"direction": "BUY", "low": 3599.5, "high": 3601.5}, "SELL": None},
+            "displacement_by_dir": {"BUY": {"displacement": False, "ratio": 1.1}, "SELL": {"displacement": False, "ratio": 0.4}},
+            "mss_by_dir": {"BUY": {"mss_confirmed": False}, "SELL": {"mss_confirmed": False}},
+            "session": {"name": "New York", "active": True},
+        },
+    )
+    r2 = cloud_xauusd_bot.run_cloud_cycle(
+        bundle=bundle, json_path=tmp_path / "b2.json", csv_path=tmp_path / "b2.csv", now_utc=t0, notify_fn=lambda _: None
+    )
+    assert r2["new_signal"] is None
+    assert r2["block_reason"] == "BLOCKED_NO_DISPLACEMENT_MSS"
+
+    # 3. Counter-trend SELL against H1 BULLISH without MSS -> BLOCKED_COUNTER_TREND_NO_MSS
+    monkeypatch.setattr(
+        xauusd_analyzer,
+        "analyze_structure",
+        lambda *args, **kwargs: {
+            "symbol": "XAUUSD",
+            "price": 3601.0,
+            "trend_h4": "BULLISH",
+            "trend_h1": "BULLISH",
+            "trend_m15": "BEARISH",
+            "atr_m5": 2.0,
+            "sweeps_by_dir": {
+                "BUY": None,
+                "SELL": {"direction": "SELL", "sweep_level": 3604.0, "sweep_type": "LONDON_HIGH", "sweep_extreme": 3605.5, "label": "London High Sweep", "is_key_level": True},
+            },
+            "fvg_touch": {"BUY": None, "SELL": {"direction": "SELL", "low": 3600.0, "high": 3602.0}},
+            "displacement_by_dir": {"BUY": {"displacement": False, "ratio": 0.4}, "SELL": {"displacement": True, "direction": "SELL", "ratio": 1.7}},
+            "mss_by_dir": {"BUY": {"mss_confirmed": False}, "SELL": {"mss_confirmed": False}},
+            "session": {"name": "New York", "active": True},
+        },
+    )
+    r3 = cloud_xauusd_bot.run_cloud_cycle(
+        bundle=bundle, json_path=tmp_path / "b3.json", csv_path=tmp_path / "b3.csv", now_utc=t0, notify_fn=lambda _: None
+    )
+    assert r3["new_signal"] is None
+    assert r3["block_reason"] == "BLOCKED_COUNTER_TREND_NO_MSS"

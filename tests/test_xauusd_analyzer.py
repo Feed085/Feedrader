@@ -108,9 +108,11 @@ def test_session_lot_score_and_cooldown():
         "trend_h1": "BULLISH",
         "trend_m15": "BULLISH",
         "atr_m5": 2.0,
-        "sweep_m15": {"direction": "BUY", "swept_level": 2639.0, "sweep_extreme": 2638.5},
+        "sweep_m15": {"direction": "BUY", "swept_level": 2639.0, "sweep_level": 2639.0, "sweep_type": "M15_SWING_LOW", "sweep_extreme": 2638.5},
         "sweep_m5": None,
         "fvg_touch": {"BUY": {"direction": "BUY", "low": 2640.5, "high": 2643.0}, "SELL": None},
+        "displacement_by_dir": {"BUY": {"displacement": True, "direction": "BUY", "ratio": 1.9}, "SELL": {"displacement": False, "ratio": 0.5}},
+        "mss_by_dir": {"BUY": {"mss_confirmed": True, "timeframe": "M5", "level": 2641.2}, "SELL": {"mss_confirmed": False}},
         "last_swing_low": 2638.5,
         "last_swing_high": 2648.0,
         "session": sess,
@@ -274,9 +276,11 @@ def test_mtf_h1_trend_bonus_and_counter_trend_penalty():
         "price": 2642.50,
         "trend_m15": "RANGE",
         "atr_m5": 2.0,
-        "sweep_m15": {"direction": "BUY", "swept_level": 2639.0, "sweep_extreme": 2638.5},
+        "sweep_m15": {"direction": "BUY", "swept_level": 2639.0, "sweep_level": 2639.0, "sweep_type": "M15_SWING_LOW", "sweep_extreme": 2638.5},
         "sweep_m5": None,
         "fvg_touch": {"BUY": {"direction": "BUY", "low": 2640.5, "high": 2643.0}, "SELL": None},
+        "displacement_by_dir": {"BUY": {"displacement": True, "direction": "BUY", "ratio": 1.8}, "SELL": {"displacement": False, "ratio": 0.4}},
+        "mss_by_dir": {"BUY": {"mss_confirmed": True, "timeframe": "M5", "level": 2641.0}, "SELL": {"mss_confirmed": False}},
         "last_swing_low": 2638.5,
         "last_swing_high": 2648.0,
         "session": {"name": "New York (08:30 Penceresi)", "active": True, "is_ny_830": True},
@@ -357,6 +361,8 @@ def test_pdh_pdl_and_asian_range_key_level_sweep():
         "session": {"name": "London", "active": True, "is_ny_830": False},
         "displacement": True,
         "displacement_info": {"displacement": True, "direction": "BUY", "ratio": 2.1},
+        "displacement_by_dir": {"BUY": {"displacement": True, "direction": "BUY", "ratio": 2.1}, "SELL": {"displacement": False, "ratio": 0.5}},
+        "mss_by_dir": {"BUY": {"mss_confirmed": True, "timeframe": "M5", "level": 2637.0}, "SELL": {"mss_confirmed": False}},
     }
     # Score = key_sweep(25+10) + FVG(30) + Session(15) + ATR(10) = 90
     cand = signal_engine.build_signal_candidate(analysis, {**database.DEFAULT_SETTINGS, "signal_min_score": 80})
@@ -443,8 +449,10 @@ def test_pending_same_direction_blocks_duplicate_but_allows_opposite():
         "trend_h1": "BULLISH",
         "trend_m15": "BULLISH",
         "atr_m5": 2.0,
-        "sweep_m15": {"direction": "BUY", "swept_level": 3606.0, "sweep_extreme": 3605.5},
+        "sweep_m15": {"direction": "BUY", "swept_level": 3606.0, "sweep_level": 3606.0, "sweep_type": "M15_SWING_LOW", "sweep_extreme": 3605.5},
         "fvg_touch": {"BUY": {"direction": "BUY", "low": 3608.0, "high": 3611.0}, "SELL": None},
+        "displacement_by_dir": {"BUY": {"displacement": True, "direction": "BUY", "ratio": 1.8}, "SELL": {"displacement": False, "ratio": 0.5}},
+        "mss_by_dir": {"BUY": {"mss_confirmed": True, "timeframe": "M5", "level": 3609.0}, "SELL": {"mss_confirmed": False}},
         "session": {"name": "London", "active": True},
     }
     # Same direction BUY while PENDING BUY exists -> BLOCKED!
@@ -457,8 +465,10 @@ def test_pending_same_direction_blocks_duplicate_but_allows_opposite():
         "trend_h1": "BEARISH",
         "trend_m15": "BEARISH",
         "atr_m5": 2.0,
-        "sweep_m15": {"direction": "SELL", "swept_level": 3614.0, "sweep_extreme": 3614.5},
+        "sweep_m15": {"direction": "SELL", "swept_level": 3614.0, "sweep_level": 3614.0, "sweep_type": "M15_SWING_HIGH", "sweep_extreme": 3614.5},
         "fvg_touch": {"BUY": None, "SELL": {"direction": "SELL", "low": 3609.0, "high": 3612.0}},
+        "displacement_by_dir": {"BUY": {"displacement": False, "ratio": 0.5}, "SELL": {"displacement": True, "direction": "SELL", "ratio": 2.0}},
+        "mss_by_dir": {"BUY": {"mss_confirmed": False}, "SELL": {"mss_confirmed": True, "timeframe": "M5", "level": 3611.0}},
         "session": {"name": "London", "active": True},
     }
     sell_cand = signal_engine.build_signal_candidate(sell_analysis, settings, recent_signals=[existing_buy], now_utc=later)
@@ -470,3 +480,261 @@ def test_pending_same_direction_blocks_duplicate_but_allows_opposite():
     buy_again = signal_engine.build_signal_candidate(buy_analysis, settings, recent_signals=[resolved_buy], now_utc=later)
     assert buy_again is not None
     assert buy_again["direction"] == "BUY"
+
+
+def test_sweep_wick_rejection_and_london_range():
+    # Sustained close below prior swing low must NOT count as a valid wick-rejected sweep
+    failed_sweep = _make_candles([
+        (2610, 2612, 2608, 2611),
+        (2611, 2611, 2606, 2607),
+        (2607, 2608, 2602, 2605),  # Prior Swing Low = 2602
+        (2605, 2609, 2604, 2608),
+        (2608, 2612, 2607, 2611),
+        (2611, 2613, 2609, 2610),
+        (2610, 2610, 2606, 2607),
+        (2607, 2607, 2600.5, 2604.5),  # Initial wick rejection
+        (2604.5, 2605, 2599.0, 2600.0),  # Subsequent sustained close below 2602!
+    ])
+    assert xauusd_analyzer.detect_liquidity_sweep(failed_sweep, lookback=2, recent_bars=3) is None
+
+    # London session range (UTC 08:00-12:00) + LONDON_LOW sweep after 12:00 UTC
+    london = _make_candles(
+        [(3600, 3606, 3598.2, 3603), (3603, 3609, 3600, 3605)],
+        start=datetime(2026, 12, 23, 8, 30, tzinfo=timezone.utc),
+        step_min=60,
+    )
+    sweep_ldn = _make_candles(
+        [(3601, 3602, 3596.5, 3600.2)],
+        start=datetime(2026, 12, 23, 13, 0, tzinfo=timezone.utc),
+        step_min=60,
+    )
+    ldn_range = xauusd_analyzer.compute_london_range(london + sweep_ldn)
+    assert ldn_range == {"date": "2026-12-23", "high": 3609.0, "low": 3598.2}
+
+    ks = xauusd_analyzer.detect_key_level_sweep(london + sweep_ldn, london_range=ldn_range, recent_bars=2)
+    assert ks is not None
+    assert ks["sweep_type"] == "LONDON_LOW"
+    assert ks["sweep_level"] == 3598.2
+    assert ks["label"] == "London Low Sweep"
+
+    # Subsequent close back below London Low invalidates key sweep
+    broken_after = sweep_ldn + _make_candles(
+        [(3600.0, 3600.5, 3595.0, 3596.0)],
+        start=datetime(2026, 12, 23, 14, 0, tzinfo=timezone.utc),
+        step_min=60,
+    )
+    assert xauusd_analyzer.detect_key_level_sweep(london + broken_after, london_range=ldn_range, recent_bars=3) is None
+
+
+def test_consecutive_displacement_and_mss_breakout():
+    # 14 small candles with body 1.0, then 2 consecutive bullish candles with body 1.25 each (>=1.1x)
+    small = [(3600, 3601.5, 2599.5, 3601) for _ in range(14)]
+    consec = small + [(3601, 3602.5, 3600.8, 3602.25), (3602.25, 3603.8, 3602.0, 3603.5)]
+    disp = xauusd_analyzer.detect_displacement(_make_candles(consec), lookback=14, recent_bars=3, multiplier=1.5, direction="BUY")
+    assert disp["displacement"] is True
+    assert disp["mode"] == "consecutive"
+    assert disp["ratio"] >= 2.2
+
+    # MSS BUY: prior swing high = 3608.0; wick-only fakeout must fail, body close above must pass
+    base_mss = [
+        (3600, 3602, 3599, 3601),
+        (3601, 3604, 3600, 3603),
+        (3603, 3608, 3602, 3606),  # Swing High = 3608
+        (3606, 3607, 3602, 3603),
+        (3603, 3604, 3599, 3601),
+        (3601, 3605, 3600, 3604),
+    ]
+    wick_only = _make_candles(base_mss + [(3604, 3609.5, 3603.5, 3607.5)])
+    assert xauusd_analyzer.detect_mss(wick_only, [], "BUY", recent_bars=2, lookback=2)["mss_confirmed"] is False
+
+    body_break = _make_candles(base_mss + [(3604, 3610.5, 3603.8, 3609.8)])
+    mss_ok = xauusd_analyzer.detect_mss(body_break, [], "BUY", recent_bars=2, lookback=2)
+    assert mss_ok["mss_confirmed"] is True
+    assert mss_ok["timeframe"] == "M5"
+    assert mss_ok["level"] == 3608.0
+
+    # Body break followed immediately by close back below swing high (failed break) must NOT confirm MSS
+    failed_break = _make_candles(base_mss + [(3604, 3610.5, 3603.8, 3609.8), (3609.8, 3610.0, 3605.0, 3606.0)])
+    assert xauusd_analyzer.detect_mss(failed_break, [], "BUY", recent_bars=3, lookback=2)["mss_confirmed"] is False
+
+    # Body break followed by hold above swing high MUST still confirm MSS
+    held_break = _make_candles(base_mss + [(3604, 3610.5, 3603.8, 3609.8), (3609.8, 3611.0, 3608.2, 3609.0)])
+    assert xauusd_analyzer.detect_mss(held_break, [], "BUY", recent_bars=3, lookback=2)["mss_confirmed"] is True
+
+
+def test_three_stage_blocking_reasons_and_telegram_line():
+    settings = {**database.DEFAULT_SETTINGS, "signal_min_score": 80}
+
+    # 1. FVG + trend + session + disp + MSS WITHOUT sweep -> BLOCKED_NO_SWEEP
+    no_sweep = {
+        "symbol": "XAUUSD",
+        "price": 3600.0,
+        "trend_h4": "BULLISH",
+        "trend_h1": "BULLISH",
+        "trend_m15": "BULLISH",
+        "atr_m5": 2.0,
+        "fvg_touch": {"BUY": {"direction": "BUY", "low": 3598.0, "high": 3601.0}, "SELL": None},
+        "displacement_by_dir": {"BUY": {"displacement": True, "direction": "BUY", "ratio": 2.0}, "SELL": {"displacement": False, "ratio": 0.5}},
+        "mss_by_dir": {"BUY": {"mss_confirmed": True, "timeframe": "M5", "level": 3599.5}, "SELL": {"mss_confirmed": False}},
+        "session": {"name": "London", "active": True},
+    }
+    cand, reason = signal_engine.evaluate_signal_candidate(no_sweep, settings)
+    assert cand is None
+    assert reason == "BLOCKED_NO_SWEEP"
+
+    # 2. Aligned trend + Sweep, missing Displacement or MSS -> BLOCKED_NO_DISPLACEMENT_MSS
+    no_disp_mss = {
+        **no_sweep,
+        "sweeps_by_dir": {
+            "BUY": {"direction": "BUY", "sweep_level": 3598.2, "sweep_type": "ASIAN_LOW", "sweep_extreme": 3596.8, "label": "Asian Low Sweep", "is_key_level": True},
+            "SELL": None,
+        },
+        "displacement_by_dir": {"BUY": {"displacement": False, "ratio": 1.2}, "SELL": {"displacement": False, "ratio": 0.4}},
+        "mss_by_dir": {"BUY": {"mss_confirmed": False}, "SELL": {"mss_confirmed": False}},
+    }
+    cand, reason = signal_engine.evaluate_signal_candidate(no_disp_mss, settings)
+    assert cand is None
+    assert reason == "BLOCKED_NO_DISPLACEMENT_MSS"
+
+    # Sweep + Displacement true, MSS false -> still BLOCKED_NO_DISPLACEMENT_MSS
+    no_mss_only = {
+        **no_disp_mss,
+        "displacement_by_dir": {"BUY": {"displacement": True, "direction": "BUY", "ratio": 1.8}, "SELL": {"displacement": False, "ratio": 0.4}},
+    }
+    cand, reason = signal_engine.evaluate_signal_candidate(no_mss_only, settings)
+    assert cand is None
+    assert reason == "BLOCKED_NO_DISPLACEMENT_MSS"
+
+    # 3. Counter-trend H1 BULLISH while SELL sweep present, missing Disp/MSS -> BLOCKED_COUNTER_TREND_NO_MSS
+    counter_sell_blocked = {
+        "symbol": "XAUUSD",
+        "price": 3600.0,
+        "trend_h4": "RANGE",
+        "trend_h1": "BULLISH",
+        "trend_m15": "BEARISH",
+        "atr_m5": 2.0,
+        "sweeps_by_dir": {
+            "BUY": None,
+            "SELL": {"direction": "SELL", "sweep_level": 3604.5, "sweep_type": "PDH", "sweep_extreme": 3605.8, "label": "PDH Sweep", "is_key_level": True},
+        },
+        "fvg_touch": {"BUY": None, "SELL": {"direction": "SELL", "low": 3599.0, "high": 3602.0}},
+        "displacement_by_dir": {"BUY": {"displacement": False, "ratio": 0.4}, "SELL": {"displacement": False, "ratio": 1.1}},
+        "mss_by_dir": {"BUY": {"mss_confirmed": False}, "SELL": {"mss_confirmed": False}},
+        "session": {"name": "New York", "active": True},
+    }
+    cand, reason = signal_engine.evaluate_signal_candidate(counter_sell_blocked, settings)
+    assert cand is None
+    assert reason == "BLOCKED_COUNTER_TREND_NO_MSS"
+
+    # Also test H4 counter-trend blocking
+    counter_h4_blocked = {**counter_sell_blocked, "trend_h1": "RANGE", "trend_h4": "BULLISH"}
+    cand, reason = signal_engine.evaluate_signal_candidate(counter_h4_blocked, settings)
+    assert cand is None
+    assert reason == "BLOCKED_COUNTER_TREND_NO_MSS"
+
+    # Counter-trend SELL WITH Sweep + Displacement + MSS all confirmed and score >= 80 -> ALLOWED!
+    # Score = trend_m15(20) + h1_penalty(-15) + key_sweep(35) + fvg(30) + session(15) + atr(10) = 95
+    counter_sell_ok = {
+        **counter_sell_blocked,
+        "displacement_by_dir": {"BUY": {"displacement": False, "ratio": 0.4}, "SELL": {"displacement": True, "direction": "SELL", "ratio": 1.8}},
+        "mss_by_dir": {"BUY": {"mss_confirmed": False}, "SELL": {"mss_confirmed": True, "timeframe": "M5", "level": 3601.0}},
+    }
+    cand, reason = signal_engine.evaluate_signal_candidate(counter_sell_ok, settings)
+    assert reason is None
+    assert cand is not None
+    assert cand["direction"] == "SELL"
+    assert cand["score"] == 95
+    assert cand["sweep_level"] == 3604.5
+    assert cand["sweep_type"] == "PDH"
+    assert cand["displacement_ratio"] == 1.8
+    assert cand["mss_confirmed"] is True
+
+    title, body = signal_tracker.format_new_signal_message(cand, settings)
+    assert "SELL" in title
+    assert "📐 Yapı: Sweep 3604.5 + Disp 1.8x + MSS✓" in body
+
+
+def test_db_migration_and_csv_backward_compatibility(tmp_path):
+    db_path = tmp_path / "legacy.db"
+    csv_path = tmp_path / "legacy_journal.csv"
+
+    # Create legacy ai_signals table WITHOUT the 4 new columns
+    import sqlite3
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """
+        CREATE TABLE ai_signals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at TEXT NOT NULL,
+            symbol TEXT NOT NULL,
+            direction TEXT NOT NULL,
+            entry REAL NOT NULL,
+            sl REAL NOT NULL,
+            tp REAL NOT NULL,
+            risk_usd REAL NOT NULL,
+            lot REAL NOT NULL,
+            score INTEGER NOT NULL,
+            triggers TEXT NOT NULL DEFAULT '[]',
+            trigger_label TEXT NOT NULL DEFAULT '',
+            session TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'PENDING',
+            resolved_at TEXT,
+            close_price REAL,
+            pnl_r REAL,
+            pnl_usd REAL,
+            duration_minutes INTEGER,
+            notes TEXT NOT NULL DEFAULT ''
+        )
+        """
+    )
+    conn.execute(
+        """
+        INSERT INTO ai_signals (created_at, symbol, direction, entry, sl, tp, risk_usd, lot, score, triggers, status)
+        VALUES ('2026-12-21T10:00:00+00:00', 'XAUUSD', 'BUY', 3590.0, 3585.0, 3600.0, 500.0, 1.0, 85, '["sweep","fvg"]', 'SL_HIT')
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    # Running init_db must migrate safely without losing old row
+    database.init_db(db_path)
+    database.create_ai_signal(
+        {
+            "created_at": "2026-12-23T15:00:00+00:00",
+            "symbol": "XAUUSD",
+            "direction": "BUY",
+            "entry": 3600.0,
+            "sl": 3596.0,
+            "tp": 3608.0,
+            "risk_usd": 500.0,
+            "lot": 1.25,
+            "score": 90,
+            "triggers": ["trend", "sweep", "fvg"],
+            "sweep_level": 3598.2,
+            "sweep_type": "ASIAN_LOW",
+            "displacement_ratio": 1.8,
+            "mss_confirmed": True,
+        },
+        db_path=db_path,
+    )
+    rows = database.list_ai_signals(db_path=db_path)
+    assert len(rows) == 2
+    by_entry = {r["entry"]: r for r in rows}
+    assert by_entry[3590.0]["sweep_level"] is None
+    assert by_entry[3590.0]["sweep_type"] is None
+    assert by_entry[3590.0]["displacement_ratio"] is None
+    assert by_entry[3590.0]["mss_confirmed"] is None
+    assert by_entry[3600.0]["sweep_level"] == 3598.2
+    assert by_entry[3600.0]["sweep_type"] == "ASIAN_LOW"
+    assert by_entry[3600.0]["displacement_ratio"] == 1.8
+    assert by_entry[3600.0]["mss_confirmed"] is True
+
+    signal_tracker.export_journal_csv(db_path=db_path, journal_path=csv_path)
+    with csv_path.open(encoding="utf-8") as fh:
+        csv_rows = list(csv.DictReader(fh))
+    assert len(csv_rows) == 2
+    assert csv_rows[0]["sweep_level"] == ""
+    assert csv_rows[1]["sweep_level"] == "3598.2"
+    assert csv_rows[1]["sweep_type"] == "ASIAN_LOW"
+    assert csv_rows[1]["displacement_ratio"] == "1.8"
+    assert csv_rows[1]["mss_confirmed"] == "true"

@@ -31,6 +31,10 @@ JOURNAL_FIELDS = [
     "lot",
     "score",
     "triggers",
+    "sweep_level",
+    "sweep_type",
+    "displacement_ratio",
+    "mss_confirmed",
     "status",
     "resolved_at",
     "close_price",
@@ -200,6 +204,10 @@ def save_journal(
                     "lot": s["lot"],
                     "score": s["score"],
                     "triggers": ",".join(s.get("triggers") or []),
+                    "sweep_level": s.get("sweep_level") if s.get("sweep_level") is not None else "",
+                    "sweep_type": s.get("sweep_type") or "",
+                    "displacement_ratio": s.get("displacement_ratio") if s.get("displacement_ratio") is not None else "",
+                    "mss_confirmed": "" if s.get("mss_confirmed") is None else ("true" if s.get("mss_confirmed") else "false"),
                     "status": s["status"],
                     "resolved_at": s.get("resolved_at") or "",
                     "close_price": s.get("close_price") if s.get("close_price") is not None else "",
@@ -330,15 +338,18 @@ def format_new_signal_text(signal: dict[str, Any], settings: dict[str, Any]) -> 
     risk_usd = float(signal["risk_usd"])
     src_tag = "Spot" if signal.get("source") == "twelvedata" else "GC=F"
     trig = signal.get("trigger_label") or ", ".join(signal.get("triggers") or [])
-    msg = (
-        f"🔔 {signal['symbol']} {signal['direction']} · {signal['score']}/100 [{src_tag}]\n"
-        f"Tetik: {trig}\n"
-        f"Giriş {signal['entry']:.2f} | SL {signal['sl']:.2f} | TP {signal['tp']:.2f}\n"
-        f"Lot: {signal['lot']:.2f} (-${risk_usd:,.0f} · 1:{rr:g}R)"
-    )
+    lines = [
+        f"🔔 {signal['symbol']} {signal['direction']} · {signal['score']}/100 [{src_tag}]",
+        f"Tetik: {trig}",
+    ]
+    struct_line = signal_engine.format_structure_line(signal)
+    if struct_line:
+        lines.append(struct_line)
+    lines.append(f"Giriş {signal['entry']:.2f} | SL {signal['sl']:.2f} | TP {signal['tp']:.2f}")
+    lines.append(f"Lot: {signal['lot']:.2f} (-${risk_usd:,.0f} · 1:{rr:g}R)")
     if signal.get("news_note"):
-        msg += f"\n{signal['news_note']}"
-    return msg
+        lines.append(signal["news_note"])
+    return "\n".join(lines)
 
 
 def format_resolution_text(sig: dict[str, Any], stats: dict[str, Any]) -> str:
@@ -456,7 +467,7 @@ def run_cloud_cycle(
     recent_tail = signals[-30:]
     pending_ids = {s["id"] for s in pending_sigs}
     guard_signals = pending_sigs + [s for s in recent_tail if s["id"] not in pending_ids]
-    candidate = signal_engine.build_signal_candidate(
+    candidate, block_reason = signal_engine.evaluate_signal_candidate(
         analysis,
         cfg,
         recent_signals=guard_signals,
@@ -481,6 +492,10 @@ def run_cloud_cycle(
             "lot": candidate["lot"],
             "score": candidate["score"],
             "displacement": bool(candidate.get("displacement")),
+            "displacement_ratio": candidate.get("displacement_ratio"),
+            "mss_confirmed": candidate.get("mss_confirmed"),
+            "sweep_level": candidate.get("sweep_level"),
+            "sweep_type": candidate.get("sweep_type"),
             "triggers": candidate["triggers"],
             "trigger_label": candidate["trigger_label"],
             "session": candidate["session"],
@@ -495,6 +510,8 @@ def run_cloud_cycle(
         signals.append(new_signal)
         changed = True
         send_fn(format_new_signal_text(new_signal, cfg))
+    elif block_reason:
+        print(f"[Cloud AI] {block_reason} ({data_source} @ {analysis['price']})")
 
     if changed:
         save_journal(signals, json_path=json_path, csv_path=csv_path)
@@ -504,7 +521,9 @@ def run_cloud_cycle(
         "skipped": False,
         "changed": changed,
         "source": data_source,
+        "block_reason": block_reason,
         "price": analysis["price"],
+        "trend_h4": analysis.get("trend_h4"),
         "trend_h1": analysis["trend_h1"],
         "trend_m15": analysis["trend_m15"],
         "session": analysis["session"]["name"],
