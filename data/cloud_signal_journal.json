@@ -1174,5 +1174,34 @@
     "pnl_r": -1.0,
     "pnl_usd": -500.0,
     "duration_minutes": 29
+  },
+  {
+    "id": 42,
+    "created_at": "2026-12-23T07:31:03.545793+00:00",
+    "symbol": "XAU/USD",
+    "source": "twelvedata",
+    "direction": "SELL",
+    "entry": 3602.87,
+    "sl": 3605.83,
+    "tp": 3596.95,
+    "risk_usd": 500.0,
+    "lot": 1.68,
+    "score": 95,
+    "displacement": false,
+    "triggers": [
+      "trend",
+      "sweep",
+      "fvg",
+      "atr"
+    ],
+    "trigger_label": "M5 Likidite Alımı + M5 Bearish FVG + H1 BEARISH",
+    "session": "Asia",
+    "news_note": "⚠️ Haber Notu: Bugün 16:30 Core PCE Price Index m/m, 16:30 Final GDP q/q (USD High)",
+    "status": "PENDING",
+    "resolved_at": null,
+    "close_price": null,
+    "pnl_r": null,
+    "pnl_usd": null,
+    "duration_minutes": null
   }
 ]
