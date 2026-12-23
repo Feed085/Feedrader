@@ -1291,5 +1291,35 @@
     "pnl_r": null,
     "pnl_usd": null,
     "duration_minutes": null
+  },
+  {
+    "id": 46,
+    "created_at": "2026-12-23T09:01:13.358158+00:00",
+    "symbol": "XAU/USD",
+    "source": "twelvedata",
+    "direction": "BUY",
+    "entry": 3609.03,
+    "sl": 3601.9,
+    "tp": 3623.29,
+    "risk_usd": 500.0,
+    "lot": 0.7,
+    "score": 85,
+    "displacement": true,
+    "triggers": [
+      "trend",
+      "sweep",
+      "fvg",
+      "session",
+      "atr"
+    ],
+    "trigger_label": "M5 Likidite Alımı + M5 Bullish FVG + Displacement + M15 BULLISH",
+    "session": "London",
+    "news_note": "⚠️ Haber Notu: Bugün 16:30 Core PCE Price Index m/m, 16:30 Final GDP q/q (USD High)",
+    "status": "PENDING",
+    "resolved_at": null,
+    "close_price": null,
+    "pnl_r": null,
+    "pnl_usd": null,
+    "duration_minutes": null
   }
 ]

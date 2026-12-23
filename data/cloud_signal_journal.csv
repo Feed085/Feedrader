@@ -44,3 +44,4 @@ id,created_at,symbol,direction,entry,sl,tp,lot,score,triggers,status,resolved_at
 43,2026-12-23T08:01:14.370948+00:00,XAU/USD,SELL,3610.49,3613.69,3604.09,1.56,80,"trend,sweep,session,atr",TP_HIT,2026-12-23T08:05:00+00:00,3604.09,2.0,1000.0,3
 44,2026-12-23T08:15:54.283745+00:00,XAU/USD,SELL,3608.13,3611.25,3601.89,1.6,80,"trend,sweep,session,atr",PENDING,,,,,
 45,2026-12-23T08:45:48.289335+00:00,XAU/USD,BUY,3606.2,3601.85,3614.9,1.14,85,"trend,sweep,fvg,session,atr",PENDING,,,,,
+46,2026-12-23T09:01:13.358158+00:00,XAU/USD,BUY,3609.03,3601.9,3623.29,0.7,85,"trend,sweep,fvg,session,atr",PENDING,,,,,
