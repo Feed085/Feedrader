@@ -878,12 +878,12 @@
     "trigger_label": "M5 Likidite Alımı + M5 Bullish FVG + Displacement + H1 BULLISH",
     "session": "Asia",
     "news_note": "⚠️ Haber Notu: Bugün 16:30 Core PCE Price Index m/m, 16:30 Final GDP q/q (USD High)",
-    "status": "PENDING",
-    "resolved_at": null,
-    "close_price": null,
-    "pnl_r": null,
-    "pnl_usd": null,
-    "duration_minutes": null
+    "status": "SL_HIT",
+    "resolved_at": "2026-12-23T01:10:00+00:00",
+    "close_price": 3599.84,
+    "pnl_r": -1.0,
+    "pnl_usd": -500.0,
+    "duration_minutes": 38
   },
   {
     "id": 32,
@@ -907,11 +907,11 @@
     "trigger_label": "M5 Likidite Alımı + M5 Bullish FVG + Displacement + H1 BULLISH",
     "session": "Asia",
     "news_note": "⚠️ Haber Notu: Bugün 16:30 Core PCE Price Index m/m, 16:30 Final GDP q/q (USD High)",
-    "status": "PENDING",
-    "resolved_at": null,
-    "close_price": null,
-    "pnl_r": null,
-    "pnl_usd": null,
-    "duration_minutes": null
+    "status": "TP_HIT",
+    "resolved_at": "2026-12-23T01:00:00+00:00",
+    "close_price": 3607.72,
+    "pnl_r": 2.0,
+    "pnl_usd": 1000.0,
+    "duration_minutes": 14
   }
 ]
