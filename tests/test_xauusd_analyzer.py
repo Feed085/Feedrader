@@ -422,3 +422,51 @@ def test_broker_utc_offset_and_strict_post_entry_resolution():
     assert out is not None
     assert out["status"] == "TP_HIT"
     assert out["close_price"] == 3595.87
+
+
+def test_pending_same_direction_blocks_duplicate_but_allows_opposite():
+    t0 = datetime(2026, 12, 23, 9, 0, tzinfo=timezone.utc)
+    later = t0 + timedelta(hours=3)  # Well past 45-min cooldown
+    settings = {**database.DEFAULT_SETTINGS, "signal_min_score": 80, "signal_cooldown_min": 45}
+
+    existing_buy = {
+        "id": 10,
+        "created_at": t0.isoformat(),
+        "symbol": "XAUUSD",
+        "direction": "BUY",
+        "entry": 3590.0,  # Far from 3610.0 so cooldown price band wouldn't catch it
+        "status": "PENDING",
+    }
+    buy_analysis = {
+        "symbol": "XAUUSD",
+        "price": 3610.0,
+        "trend_h1": "BULLISH",
+        "trend_m15": "BULLISH",
+        "atr_m5": 2.0,
+        "sweep_m15": {"direction": "BUY", "swept_level": 3606.0, "sweep_extreme": 3605.5},
+        "fvg_touch": {"BUY": {"direction": "BUY", "low": 3608.0, "high": 3611.0}, "SELL": None},
+        "session": {"name": "London", "active": True},
+    }
+    # Same direction BUY while PENDING BUY exists -> BLOCKED!
+    assert signal_engine.build_signal_candidate(buy_analysis, settings, recent_signals=[existing_buy], now_utc=later) is None
+
+    # Opposite direction SELL while PENDING BUY exists -> ALLOWED!
+    sell_analysis = {
+        "symbol": "XAUUSD",
+        "price": 3610.0,
+        "trend_h1": "BEARISH",
+        "trend_m15": "BEARISH",
+        "atr_m5": 2.0,
+        "sweep_m15": {"direction": "SELL", "swept_level": 3614.0, "sweep_extreme": 3614.5},
+        "fvg_touch": {"BUY": None, "SELL": {"direction": "SELL", "low": 3609.0, "high": 3612.0}},
+        "session": {"name": "London", "active": True},
+    }
+    sell_cand = signal_engine.build_signal_candidate(sell_analysis, settings, recent_signals=[existing_buy], now_utc=later)
+    assert sell_cand is not None
+    assert sell_cand["direction"] == "SELL"
+
+    # Once BUY is resolved (SL_HIT), a new BUY is ALLOWED again!
+    resolved_buy = {**existing_buy, "status": "SL_HIT"}
+    buy_again = signal_engine.build_signal_candidate(buy_analysis, settings, recent_signals=[resolved_buy], now_utc=later)
+    assert buy_again is not None
+    assert buy_again["direction"] == "BUY"

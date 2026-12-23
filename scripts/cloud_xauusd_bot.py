@@ -451,11 +451,15 @@ def run_cloud_cycle(
             "stats": compute_stats(signals),
         }
 
-    # 3. Analyze fresh candles for new signal candidate
+    # 3. Analyze fresh candles for new signal candidate (include ALL PENDING signals)
+    pending_sigs = [s for s in signals if s.get("status") == "PENDING"]
+    recent_tail = signals[-30:]
+    pending_ids = {s["id"] for s in pending_sigs}
+    guard_signals = pending_sigs + [s for s in recent_tail if s["id"] not in pending_ids]
     candidate = signal_engine.build_signal_candidate(
         analysis,
         cfg,
-        recent_signals=signals[-30:],
+        recent_signals=guard_signals,
         now_utc=dt_utc,
         news_status=news_status,
     )

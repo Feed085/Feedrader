@@ -230,3 +230,85 @@ def test_cloud_bot_prefers_twelvedata_and_falls_back_to_yfinance(tmp_path, monke
     assert called["yf"] is True
     assert res_yf["new_signal"]["source"] == "yfinance"
     assert any("[GC=F]" in m for m in msgs_yf)
+
+
+def test_cloud_bot_blocks_second_buy_when_pending_buy_exists(tmp_path, monkeypatch):
+    t0 = datetime(2026, 12, 23, 8, 0, tzinfo=timezone.utc)
+    later = t0 + timedelta(hours=2)
+    json_path = tmp_path / "pending.json"
+    csv_path = tmp_path / "pending.csv"
+
+    cloud_xauusd_bot.save_journal(
+        [
+            {
+                "id": 1,
+                "created_at": t0.isoformat(),
+                "symbol": "XAU/USD",
+                "source": "twelvedata",
+                "direction": "BUY",
+                "entry": 3585.0,
+                "sl": 3580.0,
+                "tp": 3650.0,  # Far away so stays PENDING
+                "risk_usd": 500.0,
+                "lot": 1.0,
+                "score": 95,
+                "triggers": ["trend", "sweep", "fvg", "atr"],
+                "trigger_label": "M5 Sweep",
+                "session": "London",
+                "status": "PENDING",
+                "resolved_at": None,
+                "close_price": None,
+                "pnl_r": None,
+                "pnl_usd": None,
+                "duration_minutes": None,
+            }
+        ],
+        json_path=json_path,
+        csv_path=csv_path,
+    )
+    m5 = _make_candles([(3609.0, 3611.0, 3608.0, 3610.0)], start=later, step_min=5)
+    bundle = {"M5": m5, "M15": m5, "H1": m5}
+    monkeypatch.setattr(cloud_xauusd_bot.news_filter, "check_usd_news", lambda **kw: {"news_blackout": False, "same_day_note": None})
+
+    # Attempt another BUY far away (3610 vs 3585) after 2h -> MUST be blocked
+    monkeypatch.setattr(
+        xauusd_analyzer,
+        "analyze_structure",
+        lambda *args, **kwargs: {
+            "symbol": "XAUUSD",
+            "price": 3610.0,
+            "trend_h1": "BULLISH",
+            "trend_m15": "BULLISH",
+            "atr_m5": 2.0,
+            "sweep_m15": {"direction": "BUY", "swept_level": 3606.0, "sweep_extreme": 3605.5},
+            "fvg_touch": {"BUY": {"direction": "BUY", "low": 3608.0, "high": 3611.0}, "SELL": None},
+            "session": {"name": "London", "active": True},
+        },
+    )
+    msgs: list[str] = []
+    res_buy = cloud_xauusd_bot.run_cloud_cycle(
+        bundle=bundle, json_path=json_path, csv_path=csv_path, now_utc=later, notify_fn=msgs.append
+    )
+    assert res_buy["new_signal"] is None
+    assert msgs == []
+
+    # Opposite SELL while BUY is PENDING -> ALLOWED
+    monkeypatch.setattr(
+        xauusd_analyzer,
+        "analyze_structure",
+        lambda *args, **kwargs: {
+            "symbol": "XAUUSD",
+            "price": 3610.0,
+            "trend_h1": "BEARISH",
+            "trend_m15": "BEARISH",
+            "atr_m5": 2.0,
+            "sweep_m15": {"direction": "SELL", "swept_level": 3614.0, "sweep_extreme": 3614.5},
+            "fvg_touch": {"BUY": None, "SELL": {"direction": "SELL", "low": 3609.0, "high": 3612.0}},
+            "session": {"name": "London", "active": True},
+        },
+    )
+    res_sell = cloud_xauusd_bot.run_cloud_cycle(
+        bundle=bundle, json_path=json_path, csv_path=csv_path, now_utc=later, notify_fn=msgs.append
+    )
+    assert res_sell["new_signal"] is not None
+    assert res_sell["new_signal"]["direction"] == "SELL"

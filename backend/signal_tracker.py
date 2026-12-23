@@ -350,10 +350,13 @@ def run_signal_cycle(
             bundle["M5"], bundle["M15"], bundle["H1"], symbol=symbol, now_utc=dt_utc
         )
         recent = database.list_ai_signals(limit=30, db_path=db_path)
+        pending = database.list_pending_ai_signals(db_path=db_path)
+        known_ids = {s["id"] for s in recent}
+        guard_signals = recent + [s for s in pending if s["id"] not in known_ids]
         candidate = signal_engine.build_signal_candidate(
             analysis,
             settings,
-            recent_signals=recent,
+            recent_signals=guard_signals,
             now_utc=dt_utc,
             news_status=news_status,
         )

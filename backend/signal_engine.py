@@ -153,6 +153,24 @@ def is_on_cooldown(
     return False
 
 
+def has_pending_same_direction(
+    candidate: dict[str, Any],
+    recent_signals: list[dict[str, Any]],
+) -> bool:
+    """Block a new signal if a PENDING signal already exists for the same symbol and direction."""
+    cand_sym = str(candidate.get("symbol", "")).upper().replace("/", "")
+    cand_dir = candidate.get("direction")
+    for s in recent_signals:
+        if s.get("status") != "PENDING":
+            continue
+        if s.get("direction") != cand_dir:
+            continue
+        sig_sym = str(s.get("symbol", "")).upper().replace("/", "")
+        if sig_sym == cand_sym or cand_sym in sig_sym or sig_sym in cand_sym:
+            return True
+    return False
+
+
 def build_signal_candidate(
     analysis: dict[str, Any],
     settings: dict[str, Any],
@@ -251,6 +269,9 @@ def build_signal_candidate(
         "session": (analysis.get("session") or {}).get("name", "Asia"),
         "news_note": (news_status or {}).get("same_day_note"),
     }
+
+    if recent_signals and has_pending_same_direction(candidate, recent_signals):
+        return None
 
     price_band = max(3.0, atr * 1.5) if "XAU" in symbol.upper() else max(0.001, atr * 1.5)
     if recent_signals and is_on_cooldown(candidate, recent_signals, cooldown_min=cooldown_min, price_band=price_band, now_utc=now_utc):
