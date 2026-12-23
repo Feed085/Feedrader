@@ -1203,5 +1203,34 @@
     "pnl_r": -1.0,
     "pnl_usd": -500.0,
     "duration_minutes": 8
+  },
+  {
+    "id": 43,
+    "created_at": "2026-12-23T08:01:14.370948+00:00",
+    "symbol": "XAU/USD",
+    "source": "twelvedata",
+    "direction": "SELL",
+    "entry": 3610.49,
+    "sl": 3613.69,
+    "tp": 3604.09,
+    "risk_usd": 500.0,
+    "lot": 1.56,
+    "score": 80,
+    "displacement": false,
+    "triggers": [
+      "trend",
+      "sweep",
+      "session",
+      "atr"
+    ],
+    "trigger_label": "M15 Likidite Alımı + H1 BEARISH",
+    "session": "London",
+    "news_note": "⚠️ Haber Notu: Bugün 16:30 Core PCE Price Index m/m, 16:30 Final GDP q/q (USD High)",
+    "status": "PENDING",
+    "resolved_at": null,
+    "close_price": null,
+    "pnl_r": null,
+    "pnl_usd": null,
+    "duration_minutes": null
   }
 ]
