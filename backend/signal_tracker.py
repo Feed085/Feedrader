@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from backend import database, news_calendar, notifier, signal_engine, xauusd_analyzer
+from backend import database, news_calendar, notifier, shadow_tracker, signal_engine, xauusd_analyzer
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_JOURNAL_PATH = BASE_DIR / "data" / "ai_signal_journal.csv"
@@ -350,6 +350,7 @@ def run_signal_cycle(
         }
 
     resolved = resolve_pending_signals(bundle["M5"], db_path=db_path, notify=True, now_utc=dt_utc)
+    shadow_tracker.resolve_pending_shadow_signals(bundle["M5"], db_path=db_path, now_utc=dt_utc)
 
     news_status = news_calendar.check_news_calendar(
         now_utc=dt_utc,
@@ -359,11 +360,24 @@ def run_signal_cycle(
     saved_signal = None
     blackout_msg = None
     block_reason = None
+    analysis = None
     if news_status.get("news_window_blocked"):
         ev = news_status.get("blocking_event") or {}
         block_reason = "BLOCKED_NEWS_WINDOW"
         blackout_msg = f"BLOCKED_NEWS_WINDOW: {ev.get('title', 'USD High')}"
         print(blackout_msg)
+        analysis = xauusd_analyzer.analyze_structure(
+            bundle["M5"], bundle["M15"], bundle["H1"], symbol=symbol, now_utc=dt_utc
+        )
+        shadow_tracker.record_blocked_shadow_signal(
+            analysis,
+            settings,
+            block_reason=block_reason,
+            source="MT5",
+            now_utc=dt_utc,
+            news_status=news_status,
+            db_path=db_path,
+        )
     elif news_status.get("news_blackout"):
         ev = news_status.get("blocking_event") or {}
         blackout_msg = f"Skipped due to High-Impact USD News: {ev.get('title', 'USD High')}"
@@ -399,6 +413,15 @@ def run_signal_cycle(
             )
         elif block_reason:
             print(f"[MT5 AI] {block_reason} ({symbol} @ {analysis['price']})")
+            shadow_tracker.record_blocked_shadow_signal(
+                analysis,
+                settings,
+                block_reason=block_reason,
+                source="MT5",
+                now_utc=dt_utc,
+                news_status=news_status,
+                db_path=db_path,
+            )
 
     if blackout_msg:
         msg = blackout_msg
@@ -417,7 +440,7 @@ def run_signal_cycle(
             "trend_m15": analysis["trend_m15"],
             "atr_m5": analysis["atr_m5"],
             "session": analysis["session"]["name"],
-            "fvg_m5_count": analysis["fvg_m5_count"],
+            "fvg_m5_count": analysis.get("fvg_m5_count", 0),
         }
     if resolved:
         msg += f" {len(resolved)} sinyal sonuçlandı."

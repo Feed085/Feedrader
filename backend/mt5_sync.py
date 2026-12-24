@@ -312,12 +312,12 @@ def sync_mt5_trades(
         now_utc = datetime.now(timezone.utc)
         last_sync_raw = None if full_resync else settings.get("last_sync_time")
         if last_sync_raw:
-            # Small lookback buffer handles clock drift & multi-day phone closes
-            from_dt = _to_utc_datetime(last_sync_raw) - timedelta(minutes=10)
+            # Wide lookback/lookahead handles broker UTC offsets (e.g. UTC+3) & multi-day closes
+            from_dt = _to_utc_datetime(last_sync_raw) - timedelta(hours=6)
         else:
             from_dt = now_utc - timedelta(days=365)
 
-        to_dt = now_utc + timedelta(minutes=5)
+        to_dt = now_utc + timedelta(hours=14)
         recent_deals = mt5.history_deals_get(from_dt, to_dt)
         if recent_deals is None:
             err = mt5.last_error()

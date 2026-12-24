@@ -4,7 +4,7 @@ import json
 import os
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -216,6 +216,26 @@ def init_db(db_path: Path | str | None = None) -> None:
 
             CREATE INDEX IF NOT EXISTS idx_ai_signals_status ON ai_signals(status);
             CREATE INDEX IF NOT EXISTS idx_ai_signals_created_at ON ai_signals(created_at);
+
+            CREATE TABLE IF NOT EXISTS shadow_signals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp_utc TEXT NOT NULL,
+                source TEXT NOT NULL,
+                direction TEXT NOT NULL CHECK(direction IN ('BUY', 'SELL')),
+                block_reason TEXT NOT NULL,
+                entry_price REAL NOT NULL,
+                sl_price REAL NOT NULL,
+                tp_price REAL NOT NULL,
+                displacement_ratio REAL,
+                mss_confirmed INTEGER,
+                news_context TEXT,
+                status TEXT NOT NULL DEFAULT 'SHADOW_PENDING' CHECK(status IN ('SHADOW_PENDING', 'SHADOW_TP_HIT', 'SHADOW_SL_HIT')),
+                exit_price REAL,
+                resolved_at_utc TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_shadow_signals_status ON shadow_signals(status);
+            CREATE INDEX IF NOT EXISTS idx_shadow_signals_ts ON shadow_signals(timestamp_utc);
             """
         )
 
@@ -821,6 +841,111 @@ def get_ai_signal(signal_id: int, db_path: Path | str | None = None) -> dict[str
     with get_connection(db_path) as conn:
         row = conn.execute("SELECT * FROM ai_signals WHERE id = ?", (signal_id,)).fetchone()
         return _deserialize_signal(row) if row else None
+
+
+def _deserialize_shadow(row: sqlite3.Row) -> dict[str, Any]:
+    d = dict(row)
+    mss_val = d.get("mss_confirmed")
+    d["mss_confirmed"] = None if mss_val is None else bool(mss_val)
+    return d
+
+
+def create_shadow_signal(shadow: dict[str, Any], db_path: Path | str | None = None) -> dict[str, Any]:
+    """Insert a new SHADOW_PENDING blocked candidate into shadow_signals."""
+    ts_utc = shadow.get("timestamp_utc") or utc_now_iso()
+    disp_ratio = shadow.get("displacement_ratio")
+    mss_confirmed = shadow.get("mss_confirmed")
+    with get_connection(db_path) as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO shadow_signals (
+                timestamp_utc, source, direction, block_reason,
+                entry_price, sl_price, tp_price,
+                displacement_ratio, mss_confirmed, news_context, status
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SHADOW_PENDING')
+            """,
+            (
+                ts_utc,
+                shadow.get("source", "MT5"),
+                shadow["direction"],
+                shadow["block_reason"],
+                float(shadow["entry_price"]),
+                float(shadow["sl_price"]),
+                float(shadow["tp_price"]),
+                float(disp_ratio) if disp_ratio is not None else None,
+                None if mss_confirmed is None else int(bool(mss_confirmed)),
+                shadow.get("news_context"),
+            ),
+        )
+        sid = int(cur.lastrowid)
+        row = conn.execute("SELECT * FROM shadow_signals WHERE id = ?", (sid,)).fetchone()
+        return _deserialize_shadow(row)
+
+
+def list_shadow_signals(limit: int = 500, db_path: Path | str | None = None) -> list[dict[str, Any]]:
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            "SELECT * FROM shadow_signals ORDER BY timestamp_utc DESC, id DESC LIMIT ?",
+            (int(limit),),
+        ).fetchall()
+        return [_deserialize_shadow(r) for r in rows]
+
+
+def list_pending_shadow_signals(db_path: Path | str | None = None) -> list[dict[str, Any]]:
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            "SELECT * FROM shadow_signals WHERE status = 'SHADOW_PENDING' ORDER BY timestamp_utc ASC, id ASC"
+        ).fetchall()
+        return [_deserialize_shadow(r) for r in rows]
+
+
+def has_recent_shadow_signal(
+    direction: str,
+    block_reason: str,
+    now_utc: datetime,
+    window_minutes: int = 15,
+    db_path: Path | str | None = None,
+) -> bool:
+    """Return True if a shadow signal with same direction + block_reason exists within `window_minutes`."""
+    cutoff = (now_utc - timedelta(minutes=max(1, window_minutes))).astimezone(timezone.utc)
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT timestamp_utc FROM shadow_signals
+            WHERE direction = ? AND block_reason = ?
+            ORDER BY timestamp_utc DESC, id DESC LIMIT 10
+            """,
+            (direction, block_reason),
+        ).fetchall()
+    for row in rows:
+        try:
+            ts = datetime.fromisoformat(row["timestamp_utc"]).astimezone(timezone.utc)
+            if ts >= cutoff:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+def resolve_shadow_signal(
+    shadow_id: int,
+    status: str,
+    exit_price: float,
+    resolved_at_utc: str,
+    db_path: Path | str | None = None,
+) -> dict[str, Any] | None:
+    """Resolve a SHADOW_PENDING record as SHADOW_TP_HIT or SHADOW_SL_HIT."""
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            UPDATE shadow_signals
+            SET status = ?, exit_price = ?, resolved_at_utc = ?
+            WHERE id = ? AND status = 'SHADOW_PENDING'
+            """,
+            (status, float(exit_price), resolved_at_utc, shadow_id),
+        )
+        row = conn.execute("SELECT * FROM shadow_signals WHERE id = ?", (shadow_id,)).fetchone()
+        return _deserialize_shadow(row) if row else None
 
 
 def list_ai_signals(limit: int = 200, db_path: Path | str | None = None) -> list[dict[str, Any]]:

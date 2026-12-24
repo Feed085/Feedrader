@@ -421,6 +421,86 @@ def evaluate_signal_candidate(
     return candidate, None
 
 
+TRACKED_SHADOW_BLOCK_REASONS = {
+    "BLOCKED_NO_SWEEP",
+    "BLOCKED_NO_DISPLACEMENT_MSS",
+    "BLOCKED_COUNTER_TREND_NO_MSS",
+    "BLOCKED_NEWS_WINDOW",
+}
+
+
+def build_blocked_shadow_candidate(
+    analysis: dict[str, Any],
+    settings: dict[str, Any],
+    block_reason: str,
+    now_utc: datetime | None = None,
+    news_status: dict[str, Any] | None = None,
+    weights: dict[str, int] | None = None,
+) -> dict[str, Any] | None:
+    """
+    Build a shadow-tracking candidate (with standard 1:2 R:R SL/TP) when a setup is
+    blocked by one of the 4 tracked gates, without affecting live signal rules.
+    """
+    if block_reason not in TRACKED_SHADOW_BLOCK_REASONS:
+        return None
+
+    w = {**DEFAULT_WEIGHTS, **(weights or {})}
+    rr_ratio = float(settings.get("signal_rr_ratio", 2.0))
+
+    evaluated: list[tuple[str, int, dict[str, Any], str | None]] = []
+    for d in ("BUY", "SELL"):
+        sc, _trigs, det = _score_direction(d, analysis, w)
+        evaluated.append((d, sc, det, _check_structural_gate(det)))
+
+    # Prefer the direction that specifically hit the reported structural block_reason
+    matching = [item for item in evaluated if item[3] == block_reason]
+    pool = matching if matching else evaluated
+    pool.sort(key=lambda item: (item[1], 1 if item[0] == "BUY" else 0), reverse=True)
+    direction, _score, det, _gate = pool[0]
+
+    entry = float(analysis.get("price") or 0.0)
+    if entry <= 0:
+        return None
+    atr = max(float(analysis.get("atr_m5") or 1.5), 0.5)
+    buffer = round(atr * 0.25, 2)
+
+    if direction == "BUY":
+        anchor = (
+            det.get("sweep_extreme")
+            or (det.get("fvg_zone", {}) or {}).get("low")
+            or analysis.get("last_swing_low")
+            or (entry - atr * 1.5)
+        )
+        sl = round(min(float(anchor) - buffer, entry - max(atr * 0.8, 1.5)), 2)
+        risk_dist = round(entry - sl, 2)
+        tp = round(entry + risk_dist * rr_ratio, 2)
+    else:
+        anchor = (
+            det.get("sweep_extreme")
+            or (det.get("fvg_zone", {}) or {}).get("high")
+            or analysis.get("last_swing_high")
+            or (entry + atr * 1.5)
+        )
+        sl = round(max(float(anchor) + buffer, entry + max(atr * 0.8, 1.5)), 2)
+        risk_dist = round(sl - entry, 2)
+        tp = round(entry - risk_dist * rr_ratio, 2)
+
+    if risk_dist <= 0:
+        return None
+
+    return {
+        "timestamp_utc": (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(),
+        "direction": direction,
+        "block_reason": block_reason,
+        "entry_price": round(entry, 2),
+        "sl_price": sl,
+        "tp_price": tp,
+        "displacement_ratio": round(float(det.get("displacement_ratio") or 0.0), 2),
+        "mss_confirmed": bool(det.get("mss_confirmed")),
+        "news_context": (news_status or {}).get("news_context"),
+    }
+
+
 def build_signal_candidate(
     analysis: dict[str, Any],
     settings: dict[str, Any],
