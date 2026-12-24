@@ -1559,11 +1559,11 @@
     "session": "New York (08:30 Penceresi)",
     "news_note": null,
     "news_context": null,
-    "status": "PENDING",
-    "resolved_at": null,
-    "close_price": null,
-    "pnl_r": null,
-    "pnl_usd": null,
-    "duration_minutes": null
+    "status": "SL_HIT",
+    "resolved_at": "2026-12-24T14:00:00+00:00",
+    "close_price": 3639.55,
+    "pnl_r": -1.0,
+    "pnl_usd": -500.0,
+    "duration_minutes": 13
   }
 ]
