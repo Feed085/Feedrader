@@ -1524,11 +1524,11 @@
     "session": "Asia",
     "news_note": null,
     "news_context": null,
-    "status": "PENDING",
-    "resolved_at": null,
-    "close_price": null,
-    "pnl_r": null,
-    "pnl_usd": null,
-    "duration_minutes": null
+    "status": "SL_HIT",
+    "resolved_at": "2026-12-24T12:05:00+00:00",
+    "close_price": 3640.82,
+    "pnl_r": -1.0,
+    "pnl_usd": -500.0,
+    "duration_minutes": 363
   }
 ]
