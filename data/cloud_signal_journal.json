@@ -1599,5 +1599,39 @@
     "pnl_r": -1.0,
     "pnl_usd": -500.0,
     "duration_minutes": 98
+  },
+  {
+    "id": 56,
+    "created_at": "2026-12-27T14:31:23.695779+00:00",
+    "symbol": "XAU/USD",
+    "source": "twelvedata",
+    "direction": "SELL",
+    "entry": 3634.7,
+    "sl": 3642.33,
+    "tp": 3619.44,
+    "risk_usd": 500.0,
+    "lot": 0.65,
+    "score": 90,
+    "displacement": true,
+    "displacement_ratio": 2.48,
+    "mss_confirmed": true,
+    "sweep_level": 3639.8813,
+    "sweep_type": "ASIAN_HIGH",
+    "triggers": [
+      "trend",
+      "sweep",
+      "session",
+      "atr"
+    ],
+    "trigger_label": "Asian High Sweep + Displacement + MSS + H1 BEARISH",
+    "session": "New York (08:30 Penceresi)",
+    "news_note": null,
+    "news_context": null,
+    "status": "PENDING",
+    "resolved_at": null,
+    "close_price": null,
+    "pnl_r": null,
+    "pnl_usd": null,
+    "duration_minutes": null
   }
 ]
