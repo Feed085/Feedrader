@@ -1667,5 +1667,39 @@
     "pnl_r": null,
     "pnl_usd": null,
     "duration_minutes": null
+  },
+  {
+    "id": 58,
+    "created_at": "2026-12-28T13:01:19.255303+00:00",
+    "symbol": "XAU/USD",
+    "source": "twelvedata",
+    "direction": "BUY",
+    "entry": 3597.75,
+    "sl": 3590.46,
+    "tp": 3612.33,
+    "risk_usd": 500.0,
+    "lot": 0.68,
+    "score": 90,
+    "displacement": true,
+    "displacement_ratio": 3.37,
+    "mss_confirmed": true,
+    "sweep_level": 3595.6754,
+    "sweep_type": "LONDON_LOW",
+    "triggers": [
+      "sweep",
+      "fvg",
+      "session",
+      "atr"
+    ],
+    "trigger_label": "London Low Sweep + M5 Bullish FVG + Displacement + MSS",
+    "session": "New York",
+    "news_note": null,
+    "news_context": null,
+    "status": "PENDING",
+    "resolved_at": null,
+    "close_price": null,
+    "pnl_r": null,
+    "pnl_usd": null,
+    "duration_minutes": null
   }
 ]
