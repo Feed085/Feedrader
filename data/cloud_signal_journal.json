@@ -1627,11 +1627,11 @@
     "session": "New York (08:30 Penceresi)",
     "news_note": null,
     "news_context": null,
-    "status": "PENDING",
-    "resolved_at": null,
-    "close_price": null,
-    "pnl_r": null,
-    "pnl_usd": null,
-    "duration_minutes": null
+    "status": "TP_HIT",
+    "resolved_at": "2026-12-28T00:00:00+00:00",
+    "close_price": 3619.44,
+    "pnl_r": 2.0,
+    "pnl_usd": 1000.0,
+    "duration_minutes": 568
   }
 ]
