@@ -112,6 +112,10 @@ def send_telegram_message(token: str, chat_id: str, text: str) -> dict:
         raise RuntimeError(f"Telegram HTTP {exc.code}: {err_body}") from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(f"Telegram baglanti hatasi: {exc.reason}") from exc
+    except (TimeoutError, OSError) as exc:
+        raise RuntimeError(f"Telegram zaman asimi / ag hatasi: {exc}") from exc
+    except ValueError as exc:
+        raise RuntimeError(f"Telegram gecersiz JSON yaniti: {exc}") from exc
 
 
 def main() -> int:

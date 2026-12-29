@@ -63,3 +63,29 @@ def test_manual_dispatch_and_main_success(monkeypatch):
     assert sent["token"] == "dummy-token"
     assert sent["chat_id"] == "123456"
     assert "Cuma Kapanış" in sent["text"]
+
+
+def test_send_telegram_timeout_and_invalid_json_raise_runtime_error(monkeypatch):
+    import pytest
+
+    def _raise_timeout(*args, **kwargs):
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(cloud_reminder.urllib.request, "urlopen", _raise_timeout)
+    with pytest.raises(RuntimeError, match="zaman asimi"):
+        cloud_reminder.send_telegram_message("dummy", "123", "hello")
+
+    class _BadResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b"not-json"
+
+    monkeypatch.setattr(cloud_reminder.urllib.request, "urlopen", lambda *a, **kw: _BadResp())
+    with pytest.raises(RuntimeError, match="gecersiz JSON"):
+        cloud_reminder.send_telegram_message("dummy", "123", "hello")
+
