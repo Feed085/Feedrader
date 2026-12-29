@@ -244,7 +244,7 @@ def send_telegram_message(text: str) -> bool:
         with urllib.request.urlopen(req, timeout=15) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             return bool(data.get("ok"))
-    except (urllib.error.HTTPError, urllib.error.URLError) as exc:
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         print(f"Telegram gonderim hatasi: {exc}", file=sys.stderr)
         return False
 

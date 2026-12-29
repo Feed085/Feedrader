@@ -426,3 +426,87 @@ def test_cloud_bot_logs_block_reasons_for_missing_sweep_disp_mss_and_counter_tre
     )
     assert r3["new_signal"] is None
     assert r3["block_reason"] == "BLOCKED_COUNTER_TREND_NO_MSS"
+
+
+def test_send_telegram_timeout_does_not_abort_cycle_or_lose_resolution(tmp_path, monkeypatch):
+    json_path = tmp_path / "timeout.json"
+    csv_path = tmp_path / "timeout.csv"
+    t0 = datetime(2026, 12, 28, 7, 15, tzinfo=timezone.utc)
+
+    cloud_xauusd_bot.save_journal(
+        [
+            {
+                "id": 57,
+                "created_at": t0.isoformat(),
+                "symbol": "XAU/USD",
+                "source": "twelvedata",
+                "direction": "SELL",
+                "entry": 3598.53,
+                "sl": 3609.94,
+                "tp": 3575.71,
+                "risk_usd": 500.0,
+                "lot": 0.43,
+                "score": 95,
+                "triggers": ["trend", "sweep", "fvg", "atr"],
+                "trigger_label": "M5 Likidite Alımı + M5 Bearish FVG",
+                "session": "Asia",
+                "status": "PENDING",
+                "resolved_at": None,
+                "close_price": None,
+                "pnl_r": None,
+                "pnl_usd": None,
+                "duration_minutes": None,
+            }
+        ],
+        json_path=json_path,
+        csv_path=csv_path,
+    )
+
+    monkeypatch.setenv("CLOUD_DRY_RUN", "false")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "dummy-token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "123456")
+
+    def _raise_timeout(*args, **kwargs):
+        raise TimeoutError("The read operation timed out")
+
+    monkeypatch.setattr(cloud_xauusd_bot.urllib.request, "urlopen", _raise_timeout)
+    monkeypatch.setattr(
+        cloud_xauusd_bot.news_calendar,
+        "check_news_calendar",
+        lambda **kw: {"news_status": "ok", "news_window_blocked": False, "news_blackout": False, "news_context": None, "same_day_note": None},
+    )
+    monkeypatch.setattr(
+        xauusd_analyzer,
+        "analyze_structure",
+        lambda *args, **kwargs: {
+            "symbol": "XAUUSD",
+            "price": 3610.5,
+            "trend_h4": "RANGE",
+            "trend_h1": "BULLISH",
+            "trend_m15": "BULLISH",
+            "atr_m5": 2.0,
+            "fvg_touch": {"BUY": None, "SELL": None},
+            "displacement_by_dir": {"BUY": {"displacement": False, "ratio": 0.5}, "SELL": {"displacement": False, "ratio": 0.5}},
+            "mss_by_dir": {"BUY": {"mss_confirmed": False}, "SELL": {"mss_confirmed": False}},
+            "session": {"name": "Asia", "active": False},
+        },
+    )
+
+    m5 = _make_candles([(3599.0, 3611.0, 3598.0, 3610.5)], start=t0 + timedelta(minutes=15), step_min=5)
+    bundle = {"M5": m5, "M15": m5, "H1": m5}
+
+    assert cloud_xauusd_bot.send_telegram_message("test") is False
+
+    res = cloud_xauusd_bot.run_cloud_cycle(
+        bundle=bundle,
+        json_path=json_path,
+        csv_path=csv_path,
+        now_utc=t0 + timedelta(minutes=30),
+        force_market_open=True,
+    )
+    assert res["ok"] is True
+    assert res["changed"] is True
+    assert len(res["resolved"]) == 1
+    saved = json.loads(json_path.read_text(encoding="utf-8"))
+    assert saved[0]["status"] == "SL_HIT"
+

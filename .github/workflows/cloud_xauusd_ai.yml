@@ -55,6 +55,7 @@ jobs:
             git add -f data/cloud_signal_journal.json data/cloud_signal_journal.csv 2>/dev/null || true
             if ! git diff --cached --quiet; then
               git commit -m "chore(cloud-ai): update XAUUSD shadow journal"
+              git pull --rebase origin "${GITHUB_REF_NAME:-main}"
               git push
             fi
           fi
