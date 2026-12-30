@@ -1764,12 +1764,12 @@
     "session": "New York",
     "news_note": null,
     "news_context": null,
-    "status": "PENDING",
-    "resolved_at": null,
-    "close_price": null,
-    "pnl_r": null,
-    "pnl_usd": null,
-    "duration_minutes": null
+    "status": "EXPIRED",
+    "resolved_at": "2026-12-30T15:31:16.427982+00:00",
+    "close_price": 3549.59,
+    "pnl_r": 0.0,
+    "pnl_usd": 0.0,
+    "duration_minutes": 1440
   },
   {
     "id": 61,
