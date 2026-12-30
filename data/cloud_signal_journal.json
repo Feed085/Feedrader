@@ -1798,12 +1798,12 @@
     "session": "New York",
     "news_note": null,
     "news_context": "FOMC Meeting Minutes (22:00 IST)",
-    "status": "PENDING",
-    "resolved_at": null,
-    "close_price": null,
-    "pnl_r": null,
-    "pnl_usd": null,
-    "duration_minutes": null
+    "status": "SL_HIT",
+    "resolved_at": "2026-12-30T16:00:00+00:00",
+    "close_price": 3535.75,
+    "pnl_r": -1.0,
+    "pnl_usd": -500.0,
+    "duration_minutes": 58
   },
   {
     "id": 62,
