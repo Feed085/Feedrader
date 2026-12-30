@@ -1,0 +1,188 @@
+{
+  "generated_at_utc": "2026-12-30T18:17:25.425776+00:00",
+  "sources": {
+    "cloud_total": 62,
+    "local_db_total": 18,
+    "local_csv_total": 18,
+    "merged_total": 80,
+    "shadow_total": 176
+  },
+  "baseline": {
+    "closed_total": 79,
+    "tp_hit": 29,
+    "sl_hit": 50,
+    "win_rate": 36.7,
+    "net_r": 8.0,
+    "net_usd": 4000.0,
+    "by_origin": {
+      "cloud": {
+        "total": 61,
+        "tp_hit": 22,
+        "sl_hit": 39,
+        "win_rate": 36.1,
+        "net_r": 5.0
+      },
+      "local": {
+        "total": 18,
+        "tp_hit": 7,
+        "sl_hit": 11,
+        "win_rate": 38.9,
+        "net_r": 3.0
+      }
+    }
+  },
+  "by_tag": [
+    {
+      "tag": "COUNTER_TREND_OR_REGIME_TRAP",
+      "filterable": true,
+      "count": 19,
+      "sl_share_pct": 38.0,
+      "tp_count": 6,
+      "total": 25,
+      "win_rate": 24.0,
+      "net_r": -7.0,
+      "counterfactual_net_r": 15.0,
+      "counterfactual_delta_r": 7.0
+    },
+    {
+      "tag": "EXCESSIVE_DISPLACEMENT",
+      "filterable": true,
+      "count": 7,
+      "sl_share_pct": 14.0,
+      "tp_count": 2,
+      "total": 9,
+      "win_rate": 22.2,
+      "net_r": -3.0,
+      "counterfactual_net_r": 11.0,
+      "counterfactual_delta_r": 3.0
+    },
+    {
+      "tag": "FAST_WHIPSAW",
+      "filterable": false,
+      "count": 26,
+      "sl_share_pct": 52.0,
+      "tp_count": 12,
+      "total": 38,
+      "win_rate": 31.6,
+      "net_r": -2.0,
+      "counterfactual_net_r": 10.0,
+      "counterfactual_delta_r": 2.0
+    },
+    {
+      "tag": "ASIA_LOW_LIQ",
+      "filterable": true,
+      "count": 12,
+      "sl_share_pct": 24.0,
+      "tp_count": 5,
+      "total": 17,
+      "win_rate": 29.4,
+      "net_r": -2.0,
+      "counterfactual_net_r": 10.0,
+      "counterfactual_delta_r": 2.0
+    },
+    {
+      "tag": "WIDE_SL",
+      "filterable": true,
+      "count": 8,
+      "sl_share_pct": 16.0,
+      "tp_count": 4,
+      "total": 12,
+      "win_rate": 33.3,
+      "net_r": 0.0,
+      "counterfactual_net_r": 8.0,
+      "counterfactual_delta_r": -0.0
+    },
+    {
+      "tag": "NEWS_VOLATILITY",
+      "filterable": true,
+      "count": 2,
+      "sl_share_pct": 4.0,
+      "tp_count": 1,
+      "total": 3,
+      "win_rate": 33.3,
+      "net_r": 0.0,
+      "counterfactual_net_r": 8.0,
+      "counterfactual_delta_r": -0.0
+    },
+    {
+      "tag": "TIGHT_SL",
+      "filterable": true,
+      "count": 23,
+      "sl_share_pct": 46.0,
+      "tp_count": 15,
+      "total": 38,
+      "win_rate": 39.5,
+      "net_r": 7.0,
+      "counterfactual_net_r": 1.0,
+      "counterfactual_delta_r": -7.0
+    }
+  ],
+  "top_3_combinations": [
+    {
+      "combination": "COUNTER_TREND_OR_REGIME_TRAP + EXCESSIVE_DISPLACEMENT",
+      "count": 4,
+      "sl_share_pct": 8.0,
+      "tp_count": 0,
+      "total": 4,
+      "win_rate": 0.0,
+      "net_r": -4.0,
+      "counterfactual_net_r": 12.0,
+      "counterfactual_delta_r": 4.0
+    },
+    {
+      "combination": "WIDE_SL + BUY",
+      "count": 6,
+      "sl_share_pct": 12.0,
+      "tp_count": 1,
+      "total": 7,
+      "win_rate": 14.3,
+      "net_r": -4.0,
+      "counterfactual_net_r": 12.0,
+      "counterfactual_delta_r": 4.0
+    },
+    {
+      "combination": "ASIA_LOW_LIQ + COUNTER_TREND_OR_REGIME_TRAP",
+      "count": 10,
+      "sl_share_pct": 20.0,
+      "tp_count": 3,
+      "total": 13,
+      "win_rate": 23.1,
+      "net_r": -4.0,
+      "counterfactual_net_r": 12.0,
+      "counterfactual_delta_r": 4.0
+    }
+  ],
+  "shadow_summary": {
+    "total": 176,
+    "sl_hit": 114,
+    "tp_hit": 51,
+    "pending": 11,
+    "saved_rate": 69.1,
+    "by_reason": [
+      {
+        "block_reason": "BLOCKED_COUNTER_TREND_NO_MSS",
+        "total": 52,
+        "sl_hit": 34,
+        "tp_hit": 16,
+        "pending": 2,
+        "saved_rate": 68.0
+      },
+      {
+        "block_reason": "BLOCKED_NO_DISPLACEMENT_MSS",
+        "total": 75,
+        "sl_hit": 53,
+        "tp_hit": 21,
+        "pending": 1,
+        "saved_rate": 71.6
+      },
+      {
+        "block_reason": "BLOCKED_NO_SWEEP",
+        "total": 49,
+        "sl_hit": 27,
+        "tp_hit": 14,
+        "pending": 8,
+        "saved_rate": 65.9
+      }
+    ]
+  }
+}

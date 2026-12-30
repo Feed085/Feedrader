@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from backend import bem_rules, database, mt5_sync, notifier, scheduler, shadow_tracker, signal_tracker
+from backend import bem_rules, database, mt5_sync, notifier, scheduler, shadow_tracker, signal_tracker, stop_autopsy
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = BASE_DIR / "frontend"
@@ -420,6 +420,11 @@ def api_shadow_summary(limit: int = Query(default=100, ge=1, le=1000)) -> dict[s
         "csv_path": str(shadow_tracker.get_shadow_csv_path()),
         "signals": signals,
     }
+
+
+@app.get("/api/stop-autopsy")
+def api_stop_autopsy() -> dict[str, Any]:
+    return stop_autopsy.run_stop_autopsy(db_path=get_db_path())
 
 
 @app.get("/api/reminders")
