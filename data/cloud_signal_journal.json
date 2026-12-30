@@ -1838,5 +1838,39 @@
     "pnl_r": 2.0,
     "pnl_usd": 1000.0,
     "duration_minutes": 124
+  },
+  {
+    "id": 63,
+    "created_at": "2026-12-30T23:15:57.056799+00:00",
+    "symbol": "XAU/USD",
+    "source": "twelvedata",
+    "direction": "SELL",
+    "entry": 3524.72,
+    "sl": 3546.84,
+    "tp": 3480.48,
+    "risk_usd": 500.0,
+    "lot": 0.22,
+    "score": 95,
+    "displacement": true,
+    "displacement_ratio": 7.41,
+    "mss_confirmed": true,
+    "sweep_level": 3538.2297,
+    "sweep_type": "M15_SWING_HIGH",
+    "triggers": [
+      "trend",
+      "sweep",
+      "fvg",
+      "atr"
+    ],
+    "trigger_label": "M15 Likidite Alımı + M5 Bearish FVG + Displacement + MSS + H1 BEARISH",
+    "session": "Asia",
+    "news_note": null,
+    "news_context": null,
+    "status": "PENDING",
+    "resolved_at": null,
+    "close_price": null,
+    "pnl_r": null,
+    "pnl_usd": null,
+    "duration_minutes": null
   }
 ]
