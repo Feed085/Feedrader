@@ -2010,5 +2010,39 @@
     "pnl_r": -1.0,
     "pnl_usd": -500.0,
     "duration_minutes": 3
+  },
+  {
+    "id": 68,
+    "created_at": "2026-12-31T18:31:06.390487+00:00",
+    "symbol": "XAU/USD",
+    "source": "twelvedata",
+    "direction": "BUY",
+    "entry": 3584.44,
+    "sl": 3569.84,
+    "tp": 3613.64,
+    "risk_usd": 500.0,
+    "lot": 0.34,
+    "score": 95,
+    "displacement": true,
+    "displacement_ratio": 2.19,
+    "mss_confirmed": true,
+    "sweep_level": 3573.5245,
+    "sweep_type": "M5_SWING_LOW",
+    "triggers": [
+      "trend",
+      "sweep",
+      "fvg",
+      "atr"
+    ],
+    "trigger_label": "M5 Likidite Alımı + M5 Bullish FVG + Displacement + MSS + H1 BULLISH",
+    "session": "Asia",
+    "news_note": null,
+    "news_context": null,
+    "status": "PENDING",
+    "resolved_at": null,
+    "close_price": null,
+    "pnl_r": null,
+    "pnl_usd": null,
+    "duration_minutes": null
   }
 ]
