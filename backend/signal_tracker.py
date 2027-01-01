@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from backend import database, news_calendar, notifier, shadow_tracker, signal_engine, xauusd_analyzer
-from backend.skills import order_block_mitigation, tp1_breakeven
+from backend.skills import mtf_regime_alignment, order_block_mitigation, tp1_breakeven
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_JOURNAL_PATH = BASE_DIR / "data" / "ai_signal_journal.csv"
@@ -409,9 +409,16 @@ def run_signal_cycle(
                 bundle.get("M15"),
             )
             tp1_be_plan = tp1_breakeven.evaluate_tp1_breakeven_plan(saved_signal)
+            mtf_eval = mtf_regime_alignment.evaluate_mtf_regime_alignment(
+                saved_signal["direction"],
+                candles_h4=bundle.get("H4"),
+                candles_h1=bundle.get("H1"),
+                candles_m15=bundle.get("M15"),
+            )
             saved_signal["skill_tags"] = {
                 "order_block_mitigation": ob_eval,
                 "tp1_breakeven": tp1_be_plan,
+                "mtf_regime_alignment": mtf_eval,
             }
             print(
                 f"[MT5 AI][Skill:OB] ob_found={ob_eval['ob_found']} "
@@ -422,6 +429,12 @@ def run_signal_cycle(
                 f"[MT5 AI][Skill:TP1-BE] tp1={tp1_be_plan['tp1_price']} "
                 f"be={tp1_be_plan['be_sl_price']} tp2={tp1_be_plan['tp2_price']} "
                 f"rr={tp1_be_plan['tp1_rr']} partial={tp1_be_plan['partial_close_pct']}"
+            )
+            print(
+                f"[MT5 AI][Skill:MTF] score={mtf_eval['regime_score']} "
+                f"label={mtf_eval['regime_label']} h4={mtf_eval['h4_bias']} "
+                f"h1={mtf_eval['h1_bias']} m15={mtf_eval['m15_bias']} "
+                f"h4_avail={mtf_eval['h4_available']} passed={mtf_eval['regime_passed']}"
             )
             export_journal_csv(db_path=db_path)
             title, body = format_new_signal_message(saved_signal, settings)
