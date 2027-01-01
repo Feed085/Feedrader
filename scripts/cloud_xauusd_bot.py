@@ -16,6 +16,7 @@ if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
 from backend import news_calendar, signal_engine, xauusd_analyzer
+from backend.skills import order_block_mitigation
 
 DEFAULT_JSON_PATH = BASE_DIR / "data" / "cloud_signal_journal.json"
 DEFAULT_CSV_PATH = BASE_DIR / "data" / "cloud_signal_journal.csv"
@@ -522,6 +523,17 @@ def run_cloud_cycle(
             "pnl_usd": None,
             "duration_minutes": None,
         }
+        ob_eval = order_block_mitigation.evaluate_order_block_mitigation(
+            new_signal,
+            data_bundle.get("M5"),
+            data_bundle.get("M15"),
+        )
+        new_signal["skill_tags"] = {"order_block_mitigation": ob_eval}
+        print(
+            f"[Cloud AI][Skill:OB] ob_found={ob_eval['ob_found']} "
+            f"ob_mitigated={ob_eval['ob_mitigated']} ob_passed={ob_eval['ob_passed']} "
+            f"tf={ob_eval['ob_timeframe']} mt={ob_eval['ob_mean_threshold']}"
+        )
         signals.append(new_signal)
         changed = True
         send_fn(format_new_signal_text(new_signal, cfg))
@@ -539,6 +551,7 @@ def run_cloud_cycle(
         "news_status": news_status.get("news_status", "unavailable"),
         "news_context": news_status.get("news_context"),
         "block_reason": block_reason,
+        "skill_tags": new_signal["skill_tags"] if new_signal else None,
         "price": analysis["price"],
         "trend_h4": analysis.get("trend_h4"),
         "trend_h1": analysis["trend_h1"],

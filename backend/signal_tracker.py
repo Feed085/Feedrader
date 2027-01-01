@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from backend import database, news_calendar, notifier, shadow_tracker, signal_engine, xauusd_analyzer
+from backend.skills import order_block_mitigation
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_JOURNAL_PATH = BASE_DIR / "data" / "ai_signal_journal.csv"
@@ -402,6 +403,17 @@ def run_signal_cycle(
             saved_signal = database.create_ai_signal(candidate, db_path=db_path)
             if candidate.get("news_note"):
                 saved_signal["news_note"] = candidate["news_note"]
+            ob_eval = order_block_mitigation.evaluate_order_block_mitigation(
+                saved_signal,
+                bundle.get("M5"),
+                bundle.get("M15"),
+            )
+            saved_signal["skill_tags"] = {"order_block_mitigation": ob_eval}
+            print(
+                f"[MT5 AI][Skill:OB] ob_found={ob_eval['ob_found']} "
+                f"ob_mitigated={ob_eval['ob_mitigated']} ob_passed={ob_eval['ob_passed']} "
+                f"tf={ob_eval['ob_timeframe']} mt={ob_eval['ob_mean_threshold']}"
+            )
             export_journal_csv(db_path=db_path)
             title, body = format_new_signal_message(saved_signal, settings)
             notifier.dispatch_notification(
