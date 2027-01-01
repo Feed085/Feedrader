@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DEFAULT_WEIGHTS = {
     "trend": 20,
@@ -14,6 +15,25 @@ DEFAULT_WEIGHTS = {
     "session": 15,
     "atr": 10,
 }
+
+MAX_DISPLACEMENT_RATIO = 2.5
+ASIA_BLOCK_START_HOUR = 2
+ASIA_BLOCK_END_HOUR = 10
+
+
+def _istanbul_tz() -> Any:
+    """Return Europe/Istanbul tzinfo, falling back to fixed UTC+3 when tzdata is absent."""
+    try:
+        return ZoneInfo("Europe/Istanbul")
+    except ZoneInfoNotFoundError:
+        return timezone(timedelta(hours=3))
+
+
+def is_blocked_asia_session(now_utc: datetime | None = None) -> bool:
+    """Return True when Istanbul local time is inside 02:00 <= hour < 10:00."""
+    dt_utc = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    ist_dt = dt_utc.astimezone(_istanbul_tz())
+    return ASIA_BLOCK_START_HOUR <= ist_dt.hour < ASIA_BLOCK_END_HOUR
 
 
 def compute_lot_size(
@@ -308,6 +328,9 @@ def evaluate_signal_candidate(
         if news_status.get("news_blackout"):
             return None, "BLOCKED_NEWS"
 
+    if is_blocked_asia_session(now_utc):
+        return None, "BLOCKED_ASIA_SESSION"
+
     w = {**DEFAULT_WEIGHTS, **(weights or {})}
     min_score = int(settings.get("signal_min_score", 80))
     rr_ratio = float(settings.get("signal_rr_ratio", 2.0))
@@ -337,6 +360,9 @@ def evaluate_signal_candidate(
 
     if score < min_score:
         return None, "BLOCKED_LOW_SCORE"
+
+    if round(float(det.get("displacement_ratio") or 0.0), 2) > MAX_DISPLACEMENT_RATIO:
+        return None, "BLOCKED_EXCESSIVE_DISPLACEMENT"
 
     symbol = analysis.get("symbol", "XAUUSD")
     entry = float(analysis.get("price") or 0.0)
@@ -426,6 +452,8 @@ TRACKED_SHADOW_BLOCK_REASONS = {
     "BLOCKED_NO_DISPLACEMENT_MSS",
     "BLOCKED_COUNTER_TREND_NO_MSS",
     "BLOCKED_NEWS_WINDOW",
+    "BLOCKED_EXCESSIVE_DISPLACEMENT",
+    "BLOCKED_ASIA_SESSION",
 }
 
 
@@ -439,7 +467,7 @@ def build_blocked_shadow_candidate(
 ) -> dict[str, Any] | None:
     """
     Build a shadow-tracking candidate (with standard 1:2 R:R SL/TP) when a setup is
-    blocked by one of the 4 tracked gates, without affecting live signal rules.
+    blocked by one of the tracked gates, without affecting live signal rules.
     """
     if block_reason not in TRACKED_SHADOW_BLOCK_REASONS:
         return None
@@ -452,8 +480,15 @@ def build_blocked_shadow_candidate(
         sc, _trigs, det = _score_direction(d, analysis, w)
         evaluated.append((d, sc, det, _check_structural_gate(det)))
 
-    # Prefer the direction that specifically hit the reported structural block_reason
-    matching = [item for item in evaluated if item[3] == block_reason]
+    # Prefer the direction that specifically hit the reported block_reason
+    if block_reason == "BLOCKED_EXCESSIVE_DISPLACEMENT":
+        matching = [
+            item
+            for item in evaluated
+            if item[3] is None and round(float(item[2].get("displacement_ratio") or 0.0), 2) > MAX_DISPLACEMENT_RATIO
+        ]
+    else:
+        matching = [item for item in evaluated if item[3] == block_reason]
     pool = matching if matching else evaluated
     pool.sort(key=lambda item: (item[1], 1 if item[0] == "BUY" else 0), reverse=True)
     direction, _score, det, _gate = pool[0]
