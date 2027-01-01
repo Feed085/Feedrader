@@ -98,6 +98,18 @@ def _normalize_signal(raw: dict[str, Any], origin: str) -> dict[str, Any]:
     if news_ctx is not None:
         news_ctx = str(news_ctx).strip() or None
 
+    raw_skill_tags = raw.get("skill_tags")
+    skill_tags: dict[str, Any] | None = None
+    if isinstance(raw_skill_tags, dict):
+        skill_tags = raw_skill_tags
+    elif isinstance(raw_skill_tags, str) and raw_skill_tags.strip():
+        try:
+            parsed = json.loads(raw_skill_tags)
+            if isinstance(parsed, dict):
+                skill_tags = parsed
+        except Exception:
+            skill_tags = None
+
     return {
         "origin": origin,
         "id": raw.get("id"),
@@ -121,6 +133,7 @@ def _normalize_signal(raw: dict[str, Any], origin: str) -> dict[str, Any]:
         "mss_confirmed": _to_bool(raw.get("mss_confirmed")),
         "news_context": news_ctx,
         "session": str(raw.get("session") or ""),
+        "skill_tags": skill_tags,
     }
 
 
@@ -289,6 +302,153 @@ def _summarize_shadow_rows(shadow_rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+TP1_OUTCOME_ORDER = (
+    "SL_BEFORE_TP1",
+    "TP1_THEN_BE",
+    "TP1_THEN_TP2",
+    "TP1_THEN_EXPIRED",
+    "EXPIRED_NO_TP1",
+    "INSUFFICIENT_DATA",
+)
+
+MTF_LABEL_ORDER = (
+    "FULL_ALIGNMENT",
+    "PARTIAL_ALIGNMENT",
+    "COUNTER_TREND_TRAP",
+    "RANGE_OR_CHOP",
+    "INSUFFICIENT_DATA",
+)
+
+
+def _bucket_perf(items: list[dict[str, Any]]) -> dict[str, Any]:
+    tp = sum(1 for x in items if x["status"] == "TP_HIT")
+    sl = sum(1 for x in items if x["status"] == "SL_HIT")
+    expired = sum(1 for x in items if x["status"] == "EXPIRED")
+    denom = tp + sl
+    return {
+        "total": len(items),
+        "tp_hit": tp,
+        "sl_hit": sl,
+        "expired": expired,
+        "win_rate": round((tp / denom) * 100.0, 1) if denom > 0 else 0.0,
+        "net_r": round(sum(float(x.get("pnl_r") or 0.0) for x in items), 2),
+    }
+
+
+def _summarize_skill_tags(signals: list[dict[str, Any]]) -> dict[str, Any]:
+    """
+    Summarize read-only shadow `skill_tags` across resolved (TP_HIT, SL_HIT, EXPIRED) signals.
+    Legacy records without `skill_tags` are counted as `untagged_total` and safely skipped.
+    """
+    eligible = [s for s in signals if s.get("status") in ("TP_HIT", "SL_HIT", "EXPIRED")]
+    tagged = [s for s in eligible if isinstance(s.get("skill_tags"), dict) and s["skill_tags"]]
+    untagged_total = len(eligible) - len(tagged)
+
+    # 1. order_block_mitigation
+    ob_all: list[dict[str, Any]] = []
+    ob_passed_true: list[dict[str, Any]] = []
+    ob_passed_false: list[dict[str, Any]] = []
+    ob_not_found: list[dict[str, Any]] = []
+    for s in tagged:
+        ob = s["skill_tags"].get("order_block_mitigation")
+        if not isinstance(ob, dict):
+            continue
+        ob_all.append(s)
+        if ob.get("ob_passed") is True:
+            ob_passed_true.append(s)
+        else:
+            ob_passed_false.append(s)
+        if ob.get("ob_found") is False:
+            ob_not_found.append(s)
+
+    ob_true_perf = _bucket_perf(ob_passed_true)
+    ob_false_perf = _bucket_perf(ob_passed_false)
+    ob_not_found_perf = _bucket_perf(ob_not_found)
+    ob_all_net_r = round(sum(float(x.get("pnl_r") or 0.0) for x in ob_all), 2)
+    ob_only_passed_delta_r = round(ob_true_perf["net_r"] - ob_all_net_r, 2)
+
+    # 2. tp1_breakeven
+    tp1_outcome_counts: dict[str, int] = {k: 0 for k in TP1_OUTCOME_ORDER}
+    tp1_simulated = 0
+    tp1_planned_only = 0
+    tp1_classic_r = 0.0
+    tp1_shadow_r = 0.0
+    for s in tagged:
+        tp1 = s["skill_tags"].get("tp1_breakeven")
+        if not isinstance(tp1, dict):
+            continue
+        outcome_tag = tp1.get("outcome_tag")
+        if outcome_tag:
+            tag_str = str(outcome_tag)
+            tp1_outcome_counts[tag_str] = tp1_outcome_counts.get(tag_str, 0) + 1
+            tp1_simulated += 1
+            c_r = _to_float(tp1.get("classic_r"))
+            if c_r is None:
+                c_r = float(s.get("pnl_r") or 0.0)
+            s_r = _to_float(tp1.get("shadow_r"))
+            if s_r is None:
+                s_r = 0.0
+            tp1_classic_r += c_r
+            tp1_shadow_r += s_r
+        elif tp1.get("tp1_price") is not None or tp1.get("be_sl_price") is not None:
+            tp1_planned_only += 1
+
+    tp1_classic_r = round(tp1_classic_r, 2)
+    tp1_shadow_r = round(tp1_shadow_r, 2)
+    tp1_delta_r = round(tp1_shadow_r - tp1_classic_r, 2)
+
+    # 3. mtf_regime_alignment
+    mtf_by_label_buckets: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    mtf_passed_true: list[dict[str, Any]] = []
+    mtf_passed_false: list[dict[str, Any]] = []
+    for s in tagged:
+        mtf = s["skill_tags"].get("mtf_regime_alignment")
+        if not isinstance(mtf, dict):
+            continue
+        lbl = str(mtf.get("regime_label") or "INSUFFICIENT_DATA")
+        mtf_by_label_buckets[lbl].append(s)
+        if mtf.get("regime_passed") is True:
+            mtf_passed_true.append(s)
+        else:
+            mtf_passed_false.append(s)
+
+    seen_labels = list(MTF_LABEL_ORDER)
+    for lbl in sorted(mtf_by_label_buckets.keys()):
+        if lbl not in seen_labels:
+            seen_labels.append(lbl)
+    mtf_by_label = [
+        {"regime_label": lbl, **_bucket_perf(mtf_by_label_buckets.get(lbl, []))}
+        for lbl in seen_labels
+    ]
+
+    return {
+        "tagged_total": len(tagged),
+        "untagged_total": untagged_total,
+        "order_block_mitigation": {
+            "total": len(ob_all),
+            "ob_passed_true": ob_true_perf,
+            "ob_passed_false": ob_false_perf,
+            "ob_not_found": ob_not_found_perf,
+            "all_net_r": ob_all_net_r,
+            "only_passed_delta_r": ob_only_passed_delta_r,
+        },
+        "tp1_breakeven": {
+            "simulated_count": tp1_simulated,
+            "planned_only_count": tp1_planned_only,
+            "outcome_counts": tp1_outcome_counts,
+            "total_classic_r": tp1_classic_r,
+            "total_shadow_r": tp1_shadow_r,
+            "delta_r": tp1_delta_r,
+        },
+        "mtf_regime_alignment": {
+            "total": len(mtf_passed_true) + len(mtf_passed_false),
+            "by_label": mtf_by_label,
+            "passed_true": _bucket_perf(mtf_passed_true),
+            "passed_false": _bucket_perf(mtf_passed_false),
+        },
+    }
+
+
 def _compute_group_metrics(items: list[dict[str, Any]], total_sl: int, baseline_net_r: float) -> dict[str, Any]:
     sl_count = sum(1 for x in items if x["status"] == "SL_HIT")
     tp_count = sum(1 for x in items if x["status"] == "TP_HIT")
@@ -411,6 +571,7 @@ def run_stop_autopsy(
         "by_tag": by_tag,
         "top_3_combinations": top_3_combinations,
         "shadow_summary": _summarize_shadow_rows(shadow_rows),
+        "skill_summary": _summarize_skill_tags(all_signals),
     }
 
 
@@ -466,6 +627,65 @@ def render_markdown_report(report: dict[str, Any]) -> str:
             lines.append(
                 f"| `{b['block_reason']}` | {b['total']} | {b['sl_hit']} | {b['tp_hit']} | {b['pending']} | %{b['saved_rate']:.1f} |"
             )
+
+    sk = report.get("skill_summary") or {}
+    lines.extend([
+        "",
+        "## Gölge Skill Performans Özeti",
+        "",
+    ])
+    if not sk or sk.get("tagged_total", 0) == 0:
+        lines.append("- Henüz gölge skill verisi birikmedi.")
+    else:
+        lines.append(
+            f"- **Etiketli Kayıt:** `{sk['tagged_total']}` | **Etiketsiz (eski):** `{sk['untagged_total']}`"
+        )
+        ob = sk["order_block_mitigation"]
+        lines.extend([
+            "",
+            "### 1. Order Block + Mean Threshold (`order_block_mitigation`)",
+            "",
+            "| Grup | Toplam | `TP_HIT` | `SL_HIT` | `EXPIRED` | Win Rate | Net `R` |",
+            "| --- | :---: | :---: | :---: | :---: | :---: | :---: |",
+            f"| `ob_passed == True` | {ob['ob_passed_true']['total']} | {ob['ob_passed_true']['tp_hit']} | {ob['ob_passed_true']['sl_hit']} | {ob['ob_passed_true']['expired']} | %{ob['ob_passed_true']['win_rate']:.1f} | {ob['ob_passed_true']['net_r']:+.2f}R |",
+            f"| `ob_passed == False` | {ob['ob_passed_false']['total']} | {ob['ob_passed_false']['tp_hit']} | {ob['ob_passed_false']['sl_hit']} | {ob['ob_passed_false']['expired']} | %{ob['ob_passed_false']['win_rate']:.1f} | {ob['ob_passed_false']['net_r']:+.2f}R |",
+            f"| `ob_found == False` | {ob['ob_not_found']['total']} | {ob['ob_not_found']['tp_hit']} | {ob['ob_not_found']['sl_hit']} | {ob['ob_not_found']['expired']} | %{ob['ob_not_found']['win_rate']:.1f} | {ob['ob_not_found']['net_r']:+.2f}R |",
+            "",
+            f"- Sadece `ob_passed == True` açılsaydı **Delta R:** **`{ob['only_passed_delta_r']:+.2f}R`** (Tüm OB etiketli Net R: `{ob['all_net_r']:+.2f}R`)",
+        ])
+
+        tp1 = sk["tp1_breakeven"]
+        lines.extend([
+            "",
+            "### 2. TP1 + Breakeven (`tp1_breakeven`)",
+            "",
+            f"- **Simüle edilen:** `{tp1['simulated_count']}` | **Sadece planlı (`planned_only_count`):** `{tp1['planned_only_count']}` | **Classic R:** `{tp1['total_classic_r']:+.2f}R` | **Shadow R:** `{tp1['total_shadow_r']:+.2f}R` | **Delta R:** **`{tp1['delta_r']:+.2f}R`**",
+            "",
+            "| `outcome_tag` | Adet |",
+            "| --- | :---: |",
+        ])
+        for tag_name, cnt in tp1["outcome_counts"].items():
+            lines.append(f"| `{tag_name}` | {cnt} |")
+
+        mtf = sk["mtf_regime_alignment"]
+        lines.extend([
+            "",
+            "### 3. MTF Rejim Uyum (`mtf_regime_alignment`)",
+            "",
+            "| Grup / `regime_label` | Toplam | `TP_HIT` | `SL_HIT` | `EXPIRED` | Win Rate | Net `R` |",
+            "| --- | :---: | :---: | :---: | :---: | :---: | :---: |",
+        ])
+        for row in mtf["by_label"]:
+            lines.append(
+                f"| `{row['regime_label']}` | {row['total']} | {row['tp_hit']} | {row['sl_hit']} | {row['expired']} | %{row['win_rate']:.1f} | {row['net_r']:+.2f}R |"
+            )
+        lines.append(
+            f"| **`regime_passed == True`** | {mtf['passed_true']['total']} | {mtf['passed_true']['tp_hit']} | {mtf['passed_true']['sl_hit']} | {mtf['passed_true']['expired']} | %{mtf['passed_true']['win_rate']:.1f} | {mtf['passed_true']['net_r']:+.2f}R |"
+        )
+        lines.append(
+            f"| **`regime_passed == False`** | {mtf['passed_false']['total']} | {mtf['passed_false']['tp_hit']} | {mtf['passed_false']['sl_hit']} | {mtf['passed_false']['expired']} | %{mtf['passed_false']['win_rate']:.1f} | {mtf['passed_false']['net_r']:+.2f}R |"
+        )
+
     return "\n".join(lines) + "\n"
 
 

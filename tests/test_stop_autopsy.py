@@ -225,3 +225,133 @@ def test_stop_autopsy_api_endpoint(tmp_path, monkeypatch):
         assert "by_tag" in body
         assert "top_3_combinations" in body
         assert "shadow_summary" in body
+        assert "skill_summary" in body
+
+
+def test_summarize_skill_tags_and_markdown_section(tmp_path):
+    # 1. Legacy-only (no skill_tags) -> clean empty state
+    legacy_cloud = tmp_path / "legacy.json"
+    legacy_cloud.write_text(
+        json.dumps([
+            {"id": 1, "created_at": "2026-12-28T10:00:00+00:00", "direction": "BUY", "entry": 3600, "sl": 3592, "tp": 3616, "status": "SL_HIT", "pnl_r": -1.0},
+        ]),
+        encoding="utf-8",
+    )
+    empty_report = stop_autopsy.run_stop_autopsy(
+        cloud_json_path=legacy_cloud,
+        db_path=tmp_path / "missing.db",
+        csv_path=tmp_path / "missing.csv",
+    )
+    assert empty_report["skill_summary"]["tagged_total"] == 0
+    assert empty_report["skill_summary"]["untagged_total"] == 1
+    empty_md = stop_autopsy.render_markdown_report(empty_report)
+    assert "## Gölge Skill Performans Özeti" in empty_md
+    assert "Henüz gölge skill verisi birikmedi." in empty_md
+
+    # 2. Mixed legacy + tagged TP_HIT / SL_HIT / EXPIRED records
+    cloud_json = tmp_path / "tagged.json"
+    cloud_json.write_text(
+        json.dumps([
+            # Legacy untagged (must be skipped cleanly)
+            {"id": 1, "created_at": "2026-12-28T10:00:00+00:00", "direction": "BUY", "entry": 3600, "sl": 3592, "tp": 3616, "status": "SL_HIT", "pnl_r": -1.0},
+            # Tagged TP_HIT: OB passed, TP1 simulated TP1_THEN_TP2, MTF FULL_ALIGNMENT (passed)
+            {
+                "id": 2,
+                "created_at": "2026-12-29T10:00:00+00:00",
+                "direction": "BUY",
+                "entry": 3600,
+                "sl": 3592,
+                "tp": 3616,
+                "status": "TP_HIT",
+                "pnl_r": 2.0,
+                "skill_tags": {
+                    "order_block_mitigation": {"ob_found": True, "ob_passed": True},
+                    "tp1_breakeven": {"outcome_tag": "TP1_THEN_TP2", "classic_r": 2.0, "shadow_r": 1.5, "delta_r": -0.5},
+                    "mtf_regime_alignment": {"regime_label": "FULL_ALIGNMENT", "regime_passed": True},
+                },
+            },
+            # Tagged SL_HIT: OB not found (passed=False), TP1 simulated TP1_THEN_BE, MTF COUNTER_TREND_TRAP (passed=False)
+            {
+                "id": 3,
+                "created_at": "2026-12-29T12:00:00+00:00",
+                "direction": "BUY",
+                "entry": 3610,
+                "sl": 3602,
+                "tp": 3626,
+                "status": "SL_HIT",
+                "pnl_r": -1.0,
+                "skill_tags": {
+                    "order_block_mitigation": {"ob_found": False, "ob_passed": False},
+                    "tp1_breakeven": {"outcome_tag": "TP1_THEN_BE", "classic_r": -1.0, "shadow_r": 0.5, "delta_r": 1.5},
+                    "mtf_regime_alignment": {"regime_label": "COUNTER_TREND_TRAP", "regime_passed": False},
+                },
+            },
+            # Tagged EXPIRED: OB found but unmitigated (passed=False), TP1 planned_only, MTF RANGE_OR_CHOP (passed=False)
+            {
+                "id": 4,
+                "created_at": "2026-12-29T14:00:00+00:00",
+                "direction": "SELL",
+                "entry": 3620,
+                "sl": 3628,
+                "tp": 3604,
+                "status": "EXPIRED",
+                "pnl_r": 0.0,
+                "skill_tags": {
+                    "order_block_mitigation": {"ob_found": True, "ob_passed": False},
+                    "tp1_breakeven": {"tp1_price": 3612.0, "be_sl_price": 3620.0, "tp2_price": 3604.0},
+                    "mtf_regime_alignment": {"regime_label": "RANGE_OR_CHOP", "regime_passed": False},
+                },
+            },
+        ]),
+        encoding="utf-8",
+    )
+
+    report = stop_autopsy.run_stop_autopsy(
+        cloud_json_path=cloud_json,
+        db_path=tmp_path / "missing.db",
+        csv_path=tmp_path / "missing.csv",
+    )
+    sk = report["skill_summary"]
+    assert sk["tagged_total"] == 3
+    assert sk["untagged_total"] == 1
+
+    # OB assertions
+    ob = sk["order_block_mitigation"]
+    assert ob["total"] == 3
+    assert ob["ob_passed_true"] == {"total": 1, "tp_hit": 1, "sl_hit": 0, "expired": 0, "win_rate": 100.0, "net_r": 2.0}
+    assert ob["ob_passed_false"] == {"total": 2, "tp_hit": 0, "sl_hit": 1, "expired": 1, "win_rate": 0.0, "net_r": -1.0}
+    assert ob["ob_not_found"] == {"total": 1, "tp_hit": 0, "sl_hit": 1, "expired": 0, "win_rate": 0.0, "net_r": -1.0}
+    assert ob["all_net_r"] == 1.0
+    assert ob["only_passed_delta_r"] == 1.0  # 2.0 - 1.0
+
+    # TP1+BE assertions
+    tp1 = sk["tp1_breakeven"]
+    assert tp1["simulated_count"] == 2
+    assert tp1["planned_only_count"] == 1
+    assert tp1["outcome_counts"]["TP1_THEN_TP2"] == 1
+    assert tp1["outcome_counts"]["TP1_THEN_BE"] == 1
+    assert tp1["outcome_counts"]["SL_BEFORE_TP1"] == 0
+    assert tp1["total_classic_r"] == 1.0  # 2.0 + (-1.0)
+    assert tp1["total_shadow_r"] == 2.0   # 1.5 + 0.5
+    assert tp1["delta_r"] == 1.0
+
+    # MTF assertions
+    mtf = sk["mtf_regime_alignment"]
+    assert mtf["total"] == 3
+    assert mtf["passed_true"] == {"total": 1, "tp_hit": 1, "sl_hit": 0, "expired": 0, "win_rate": 100.0, "net_r": 2.0}
+    assert mtf["passed_false"] == {"total": 2, "tp_hit": 0, "sl_hit": 1, "expired": 1, "win_rate": 0.0, "net_r": -1.0}
+    by_lbl = {r["regime_label"]: r for r in mtf["by_label"]}
+    assert by_lbl["FULL_ALIGNMENT"]["tp_hit"] == 1
+    assert by_lbl["COUNTER_TREND_TRAP"]["sl_hit"] == 1
+    assert by_lbl["RANGE_OR_CHOP"]["expired"] == 1
+
+    # Markdown output check
+    md = stop_autopsy.render_markdown_report(report)
+    assert "## Gölge Skill Performans Özeti" in md
+    assert "order_block_mitigation" in md
+    assert "tp1_breakeven" in md
+    assert "mtf_regime_alignment" in md
+    assert "planned_only_count" in md
+    assert "FULL_ALIGNMENT" in md
+    assert "COUNTER_TREND_TRAP" in md
+
